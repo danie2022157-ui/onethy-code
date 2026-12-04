@@ -165,7 +165,7 @@ export function DesktopApp(props: { api: ElectronAPI; version: string }) {
         }}
       >
         <Show when={startupError()} keyed fallback={<ReadyApp />}>
-          {(error) => <StartupFailure error={error()} onRetry={retryStartup} />}
+          {(error) => <StartupFailure error={error} onRetry={retryStartup} />}
         </Show>
         <Show when={!firstLaunch.loading && !startupError() && startup.visible}>
           <div

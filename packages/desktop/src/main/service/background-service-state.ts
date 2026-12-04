@@ -14,6 +14,7 @@ export const make = Effect.fn("BackgroundServiceState.make")(function* (options:
   const current = yield* Ref.make<Exit.Exit<SidecarCredentials.Data, unknown> | undefined>(undefined)
   const first = yield* Deferred.make<void>()
   yield* options.initial.pipe(
+    Effect.tapError((error) => Effect.logError("v2 CLI background service failed to initialize", { error })),
     Effect.exit,
     Effect.flatMap((exit) => Ref.set(current, exit)),
     Effect.ensuring(Deferred.succeed(first, undefined)),
