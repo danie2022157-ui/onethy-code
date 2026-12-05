@@ -342,3 +342,68 @@ windows(
   },
   120_000,
 )
+
+windows(
+  "installs and removes terminal CLI shims without overwriting an unrelated opencode shim",
+  async () => {
+    const installer = await harness()
+
+    try {
+      const installExe = await installer.compile(
+        "install-shims",
+        `  StrCpy $INSTDIR "$EXEDIR\\app"
+  !insertmacro customInstall`,
+      )
+      const uninstallExe = await installer.compile(
+        "uninstall-shims",
+        `  StrCpy $INSTDIR "$EXEDIR\\app"
+  !insertmacro customUnInstall`,
+      )
+
+      const installDir = path.join(installer.dir, "app")
+      const shimDir = path.join(installer.dir, "shims")
+      const foreignOpencode = "@echo off\r\necho foreign opencode\r\n"
+
+      await mkdir(path.join(installDir, "resources"), { recursive: true })
+      await mkdir(shimDir, { recursive: true })
+      await Bun.write(path.join(installDir, "resources", "opencode-cli.exe"), "stub")
+      await Bun.write(path.join(shimDir, "opencode.cmd"), foreignOpencode)
+
+      const first = await installer.run([installExe], { OPENCODE_CLI_SHIM_DIR: shimDir })
+      expect(first.code, `${first.stdout}\n${first.stderr}`).toBe(0)
+
+      for (const name of ["onethy.cmd", "onethy-code.cmd", "omni.cmd", "omnicode.cmd"]) {
+        const text = await Bun.file(path.join(shimDir, name)).text()
+        expect(text).toContain(`rem OnethyCode-CLI-Shim:${installDir}`)
+        expect(text).toContain('set "ONETHY_ACTIVE=1"')
+        expect(text).toContain('if /I "%~1"=="desktopdev" goto :launch_desktop_dev')
+        expect(text).toContain('if /I "%~1"=="desktop" goto :launch_desktop')
+        expect(text).toContain(`"${path.join(installDir, "resources", "opencode-cli.exe")}" %*`)
+      }
+      expect(await Bun.file(path.join(shimDir, "opencode.cmd")).text()).toBe(foreignOpencode)
+
+      const uninstallKeepForeign = await installer.run([uninstallExe], { OPENCODE_CLI_SHIM_DIR: shimDir })
+      expect(uninstallKeepForeign.code, `${uninstallKeepForeign.stdout}\n${uninstallKeepForeign.stderr}`).toBe(0)
+      for (const name of ["onethy.cmd", "onethy-code.cmd", "omni.cmd", "omnicode.cmd"]) {
+        expect(await Bun.file(path.join(shimDir, name)).exists()).toBe(false)
+      }
+      expect(await Bun.file(path.join(shimDir, "opencode.cmd")).text()).toBe(foreignOpencode)
+
+      await rm(path.join(shimDir, "opencode.cmd"))
+      const second = await installer.run([installExe], { OPENCODE_CLI_SHIM_DIR: shimDir })
+      expect(second.code, `${second.stdout}\n${second.stderr}`).toBe(0)
+      const ownedOpencode = await Bun.file(path.join(shimDir, "opencode.cmd")).text()
+      expect(ownedOpencode).toContain(`rem OnethyCode-CLI-Shim:${installDir}`)
+      expect(ownedOpencode).toContain(`"${path.join(installDir, "resources", "opencode-cli.exe")}" %*`)
+
+      const uninstallAll = await installer.run([uninstallExe], { OPENCODE_CLI_SHIM_DIR: shimDir })
+      expect(uninstallAll.code, `${uninstallAll.stdout}\n${uninstallAll.stderr}`).toBe(0)
+      for (const name of ["onethy.cmd", "onethy-code.cmd", "omni.cmd", "omnicode.cmd", "opencode.cmd"]) {
+        expect(await Bun.file(path.join(shimDir, name)).exists()).toBe(false)
+      }
+    } finally {
+      await installer.cleanup()
+    }
+  },
+  120_000,
+)

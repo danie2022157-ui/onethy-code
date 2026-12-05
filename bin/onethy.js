@@ -87,32 +87,16 @@ const omniEnv = {
   OPENCODE_THEME: process.env.OPENCODE_THEME || "onethy",
 }
 
-if (userArgs[0] === "desktop" || userArgs[0] === "app") {
-  const desktopArgs = userArgs.slice(1)
-  const desktopExeCandidates = [
-    path.join(rootDir, "dist", "desktop", "app", "OnethyCode.exe"),
-    path.join(rootDir, "dist", "desktop", "app", "OpenCode.exe"),
-    path.join(rootDir, "packages", "desktop", "dist", "win-unpacked", "OnethyCode.exe"),
-    path.join(rootDir, "packages", "desktop", "dist", "win-unpacked", "OpenCode.exe"),
-  ]
-  const desktopExe = desktopArgs.includes("--dev")
-    ? undefined
-    : desktopExeCandidates.find((candidate) => fs.existsSync(candidate))
+const command = userArgs[0]
+const isDesktopDev =
+  command === "desktopdev" || ((command === "desktop" || command === "app") && userArgs.includes("--dev"))
+const isDesktopProd = !isDesktopDev && (command === "desktop" || command === "app")
 
-  if (desktopExe) {
-    const appChild = spawn(desktopExe, desktopArgs, {
-      detached: true,
-      stdio: "ignore",
-      env: omniEnv,
-      cwd: process.cwd(),
-    })
-    appChild.unref()
-    process.exit(0)
-  }
-
+if (isDesktopDev) {
+  const desktopArgs = userArgs.slice(1).filter((a) => a !== "--dev")
   const devChild = spawn(
     bunBin,
-    ["run", "--cwd", path.join(rootDir, "packages", "desktop"), "dev", ...desktopArgs.filter((a) => a !== "--dev")],
+    ["run", "--cwd", path.join(rootDir, "packages", "desktop"), "dev", ...desktopArgs],
     {
       stdio: "inherit",
       env: omniEnv,
@@ -124,6 +108,32 @@ if (userArgs[0] === "desktop" || userArgs[0] === "app") {
     console.error("[OnethyCode Desktop Error]", err.message)
     process.exit(1)
   })
+} else if (isDesktopProd) {
+  const desktopArgs = userArgs.slice(1)
+  const localPrograms = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Programs") : ""
+  const desktopExeCandidates = [
+    localPrograms ? path.join(localPrograms, "ai.opencode.desktop", "OnethyCode.exe") : "",
+    localPrograms ? path.join(localPrograms, "OnethyCode", "app", "OnethyCode.exe") : "",
+    path.join(rootDir, "dist", "desktop", "app", "OnethyCode.exe"),
+    path.join(rootDir, "packages", "desktop", "dist", "win-unpacked", "OnethyCode.exe"),
+  ].filter(Boolean)
+  const desktopExe = desktopExeCandidates.find((candidate) => fs.existsSync(candidate))
+
+  if (!desktopExe) {
+    console.error(
+      "[OnethyCode] Aplicativo Desktop de producao nao encontrado. Execute .\\install.ps1 ou OnethyCode-Setup.exe para instalar em producao, ou use 'onethy desktopdev' para abrir em modo dev.",
+    )
+    process.exit(1)
+  }
+
+  const appChild = spawn(desktopExe, desktopArgs, {
+    detached: true,
+    stdio: "ignore",
+    env: omniEnv,
+    cwd: process.cwd(),
+  })
+  appChild.unref()
+  process.exit(0)
 } else {
   const nativeExeCandidates =
     process.platform === "win32" && process.env.ONETHY_NO_NATIVE_EXE !== "1"

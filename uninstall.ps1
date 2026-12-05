@@ -1,4 +1,7 @@
 # OnethyCode - Safe Windows uninstaller
+param(
+  [switch]$Force
+)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
@@ -34,10 +37,12 @@ foreach ($folder in @($desktopFolder, $startMenu)) {
 
 Write-Host "This removes the OnethyCode launchers from WindowsApps, the installed desktop app, and its shortcuts."
 Write-Host "It does not delete your cloned source checkout, user configuration, memory, projects, or credentials."
-$confirmation = Read-Host "Type UNINSTALL to continue"
-if ($confirmation -cne "UNINSTALL") {
-  Write-Host "Cancelled. No files were removed."
-  exit 0
+if (-not $Force) {
+  $confirmation = Read-Host "Type UNINSTALL to continue"
+  if ($confirmation -cne "UNINSTALL") {
+    Write-Host "Cancelled. No files were removed."
+    exit 0
+  }
 }
 
 $failures = @()

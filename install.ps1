@@ -1,4 +1,14 @@
-﻿# OnethyCode - Instalador Global para Windows
+﻿# OnethyCode - Instalador Unificado (Terminal + Desktop Producao) para Windows
+param(
+  [switch]$SkipCli,
+  [switch]$SkipDesktop,
+  [switch]$SkipDeps,
+  [switch]$BuildDesktop,
+  [switch]$BuildInstaller,
+  [ValidateSet("prod", "beta", "dev")]
+  [string]$Channel = "prod"
+)
+
 $ErrorActionPreference = "Stop"
 try {
   [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -30,67 +40,179 @@ foreach ($relative in $requiredFiles) {
 }
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "  Instalando OnethyCode CLI (onethy / onethy-code) no Windows" -ForegroundColor Cyan
+Write-Host "  OnethyCode - Instalador Unificado ($Channel)" -ForegroundColor Cyan
+Write-Host "  Terminal CLI + Desktop App de Producao" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
-$nodePath = (Get-Command node -ErrorAction SilentlyContinue).Source
-if (-not $nodePath) {
-  Write-Host "[ERRO] Node.js nao foi encontrado no PATH. Instale o Node.js v20+ antes de continuar." -ForegroundColor Red
-  exit 1
+function Refresh-SessionPath {
+  $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+  $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+  $extraDirs = @(
+    "C:\Program Files\nodejs",
+    (Join-Path $env:USERPROFILE ".bun\bin"),
+    (Join-Path $env:LOCALAPPDATA "omnicode\bin")
+  ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path -LiteralPath $_ -PathType Container) }
+
+  $parts = @()
+  foreach ($segment in (($extraDirs -join ";"), $userPath, $machinePath, $env:Path) -split ";") {
+    $trimmed = $segment.Trim()
+    if (-not [string]::IsNullOrWhiteSpace($trimmed) -and ($parts -notcontains $trimmed)) {
+      $parts += $trimmed
+    }
+  }
+  $env:Path = $parts -join ";"
 }
 
-$nodeMajor = & $nodePath -p "Number(process.versions.node.split('.')[0])"
-if ($LASTEXITCODE -ne 0 -or [int]$nodeMajor -lt 20) {
-  Write-Host "[ERRO] Node.js v20+ e necessario. Versao encontrada: $nodeMajor" -ForegroundColor Red
-  exit 1
+function Resolve-NodeCommand {
+  $cmd = Get-Command node -ErrorAction SilentlyContinue
+  if ($cmd -and (Test-Path -LiteralPath $cmd.Source -PathType Leaf)) {
+    return $cmd.Source
+  }
+  $fallback = "C:\Program Files\nodejs\node.exe"
+  if (Test-Path -LiteralPath $fallback -PathType Leaf) {
+    return $fallback
+  }
+  return $null
 }
 
-$dependencies = @(
-  (Join-Path $currentDir "node_modules"),
-  (Join-Path $currentDir "packages\cli\node_modules")
-)
-if ($dependencies | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Container) }) {
-  Write-Host "[ERRO] Dependencias do OnethyCode ausentes. Execute 'bun install' em $currentDir antes de instalar." -ForegroundColor Red
-  exit 1
+function Get-NodeMajor([string]$NodeExe) {
+  if (-not $NodeExe) { return 0 }
+  try {
+    $out = & $NodeExe -p "Number(process.versions.node.split('.')[0])" 2>$null
+    if ($LASTEXITCODE -eq 0 -and ($out -match '^\d+$')) {
+      return [int]$out
+    }
+  } catch {}
+  return 0
 }
 
-if (-not $env:BUN_BIN) {
-  $bunCmd = Get-Command bun -ErrorAction SilentlyContinue
-  if ($bunCmd) {
-    if ($bunCmd.Source.EndsWith(".exe", [System.StringComparison]::OrdinalIgnoreCase)) {
-      $env:BUN_BIN = $bunCmd.Source
-    } else {
-      $npmBun = Join-Path (Split-Path $bunCmd.Source -Parent) "node_modules\bun\bin\bun.exe"
-      if (Test-Path -LiteralPath $npmBun -PathType Leaf) {
-        $env:BUN_BIN = $npmBun
+function Install-LatestNodeLts {
+  Write-Host "[OnethyCode] Instalando Node.js LTS (v20+) mais recente..." -ForegroundColor Cyan
+  $winget = Get-Command winget -ErrorAction SilentlyContinue
+  if ($winget) {
+    try {
+      & $winget.Source install --id OpenJS.NodeJS.LTS -e --accept-package-agreements --accept-source-agreements --silent
+      Refresh-SessionPath
+      $installed = Resolve-NodeCommand
+      if ((Get-NodeMajor $installed) -ge 20) {
+        Write-Host "[OK] Node.js LTS instalado via winget." -ForegroundColor Green
+        return
+      }
+    } catch {
+      Write-Warning "Instalacao do Node.js via winget falhou ($_); tentando instalador oficial..."
+    }
+  }
+
+  $arch = if ([Environment]::Is64BitOperatingSystem -and ($env:PROCESSOR_ARCHITECTURE -eq "ARM64" -or $env:PROCESSOR_ARCHITEW6432 -eq "ARM64")) {
+    "arm64"
+  } else {
+    "x64"
+  }
+  $releases = Invoke-RestMethod -Uri "https://nodejs.org/dist/index.json" -UseBasicParsing
+  $lts = $releases | Where-Object { $_.lts -and $_.lts -ne $false } | Select-Object -First 1
+  if (-not $lts -or -not $lts.version) {
+    throw "Nao foi possivel localizar a versao LTS mais recente em nodejs.org."
+  }
+  $versionTag = [string]$lts.version
+  $msiUrl = "https://nodejs.org/dist/$versionTag/node-$versionTag-$arch.msi"
+  $msiPath = Join-Path $env:TEMP "onethy-node-$versionTag-$arch.msi"
+  Write-Host "[OnethyCode] Baixando Node.js $versionTag ($arch)..." -ForegroundColor Cyan
+  try {
+    Invoke-WebRequest -Uri $msiUrl -OutFile $msiPath -UseBasicParsing
+    $msiProc = Start-Process -FilePath "msiexec.exe" -ArgumentList @("/i", "`"$msiPath`"", "/qb", "/norestart") -Wait -PassThru
+    if ($msiProc.ExitCode -ne 0 -and $msiProc.ExitCode -ne 3010) {
+      throw "msiexec saiu com codigo $($msiProc.ExitCode)"
+    }
+  } finally {
+    if (Test-Path -LiteralPath $msiPath) { Remove-Item -LiteralPath $msiPath -Force -ErrorAction SilentlyContinue }
+  }
+  Refresh-SessionPath
+}
+
+function Resolve-BunExecutable([string]$NodeExe) {
+  if (-not $env:BUN_BIN) {
+    $bunCmd = Get-Command bun -ErrorAction SilentlyContinue
+    if ($bunCmd) {
+      if ($bunCmd.Source.EndsWith(".exe", [System.StringComparison]::OrdinalIgnoreCase)) {
+        $env:BUN_BIN = $bunCmd.Source
+      } else {
+        $npmBun = Join-Path (Split-Path $bunCmd.Source -Parent) "node_modules\bun\bin\bun.exe"
+        if (Test-Path -LiteralPath $npmBun -PathType Leaf) {
+          $env:BUN_BIN = $npmBun
+        }
       }
     }
   }
-}
-if (-not $env:BUN_BIN -and $env:APPDATA) {
-  $globalNpmBun = Join-Path $env:APPDATA "npm\node_modules\bun\bin\bun.exe"
-  if (Test-Path -LiteralPath $globalNpmBun -PathType Leaf) {
-    $env:BUN_BIN = $globalNpmBun
+  if (-not $env:BUN_BIN -and $env:USERPROFILE) {
+    $userBun = Join-Path $env:USERPROFILE ".bun\bin\bun.exe"
+    if (Test-Path -LiteralPath $userBun -PathType Leaf) {
+      $env:BUN_BIN = $userBun
+    }
   }
-}
+  if (-not $env:BUN_BIN -and $env:APPDATA) {
+    $globalNpmBun = Join-Path $env:APPDATA "npm\node_modules\bun\bin\bun.exe"
+    if (Test-Path -LiteralPath $globalNpmBun -PathType Leaf) {
+      $env:BUN_BIN = $globalNpmBun
+    }
+  }
 
-$runtimePath = Join-Path $currentDir "bin\omni-runtime.js"
-$resolverScriptPath = Join-Path $env:TEMP "omnicode-resolve-bun-$PID.mjs"
-$resolverScript = @'
+  $runtimePath = Join-Path $currentDir "bin\omni-runtime.js"
+  $resolverScriptPath = Join-Path $env:TEMP "omnicode-resolve-bun-$PID.mjs"
+  $resolverScript = @'
 import { pathToFileURL } from "node:url"
 const { findBun } = await import(pathToFileURL(process.argv[2]).href)
 const bun = findBun()
 if (!bun) process.exitCode = 1
 else process.stdout.write(bun)
 '@
-[System.IO.File]::WriteAllText($resolverScriptPath, $resolverScript, [System.Text.UTF8Encoding]::new($false))
-try {
-  $bunPath = & $nodePath $resolverScriptPath $runtimePath
-  $resolveExitCode = $LASTEXITCODE
-} finally {
-  Remove-Item -LiteralPath $resolverScriptPath -Force
+  [System.IO.File]::WriteAllText($resolverScriptPath, $resolverScript, [System.Text.UTF8Encoding]::new($false))
+  try {
+    $resolved = & $NodeExe $resolverScriptPath $runtimePath 2>$null
+    if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($resolved) -and (Test-Path -LiteralPath $resolved -PathType Leaf)) {
+      return $resolved.Trim()
+    }
+  } finally {
+    Remove-Item -LiteralPath $resolverScriptPath -Force -ErrorAction SilentlyContinue
+  }
+  return $null
 }
-if ($resolveExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($bunPath)) {
+
+function Install-LatestBun {
+  Write-Host "[OnethyCode] Instalando a versao mais recente do Bun..." -ForegroundColor Cyan
+  $scriptText = Invoke-RestMethod -Uri "https://bun.sh/install.ps1" -UseBasicParsing
+  Invoke-Expression $scriptText
+  Refresh-SessionPath
+  $userBun = Join-Path $env:USERPROFILE ".bun\bin\bun.exe"
+  if (Test-Path -LiteralPath $userBun -PathType Leaf) {
+    $env:BUN_BIN = $userBun
+  }
+}
+
+Refresh-SessionPath
+
+$nodePath = Resolve-NodeCommand
+$nodeMajor = Get-NodeMajor $nodePath
+if ((-not $nodePath -or $nodeMajor -lt 20) -and -not $SkipDeps) {
+  Install-LatestNodeLts
+  $nodePath = Resolve-NodeCommand
+  $nodeMajor = Get-NodeMajor $nodePath
+}
+if (-not $nodePath) {
+  Write-Host "[ERRO] Node.js nao foi encontrado no PATH. Instale o Node.js v20+ antes de continuar." -ForegroundColor Red
+  exit 1
+}
+if ($nodeMajor -lt 20) {
+  Write-Host "[ERRO] Node.js v20+ e necessario. Versao encontrada: $nodeMajor" -ForegroundColor Red
+  exit 1
+}
+Write-Host "[OK] Node.js v$nodeMajor encontrado em: $nodePath" -ForegroundColor Green
+
+$bunPath = Resolve-BunExecutable $nodePath
+if (-not $bunPath -and -not $SkipDeps) {
+  Install-LatestBun
+  $bunPath = Resolve-BunExecutable $nodePath
+}
+if ([string]::IsNullOrWhiteSpace($bunPath)) {
   Write-Host "[ERRO] Bun nao foi encontrado. Instale o Bun ou defina BUN_BIN com o caminho absoluto do executavel." -ForegroundColor Red
   exit 1
 }
@@ -99,6 +221,46 @@ if ($resolveExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($bunPath)) {
 if ($LASTEXITCODE -ne 0) {
   Write-Host "[ERRO] O executavel Bun resolvido nao pode ser executado: $bunPath" -ForegroundColor Red
   exit 1
+}
+Write-Host "[OK] Bun encontrado em: $bunPath" -ForegroundColor Green
+
+if (-not $SkipDeps -and -not (Get-Command git -ErrorAction SilentlyContinue)) {
+  $winget = Get-Command winget -ErrorAction SilentlyContinue
+  if ($winget) {
+    Write-Host "[OnethyCode] Git nao encontrado; instalando Git automaticamente via winget..." -ForegroundColor Cyan
+    try {
+      & $winget.Source install --id Git.Git -e --accept-package-agreements --accept-source-agreements --silent
+      Refresh-SessionPath
+    } catch {
+      Write-Warning "Nao foi possivel instalar o Git automaticamente: $_"
+    }
+  }
+}
+
+$dependencies = @(
+  (Join-Path $currentDir "node_modules"),
+  (Join-Path $currentDir "packages\cli\node_modules")
+)
+if ($dependencies | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Container) }) {
+  if ($SkipDeps) {
+    Write-Host "[ERRO] Dependencias do OnethyCode ausentes. Execute 'bun install' em $currentDir antes de instalar." -ForegroundColor Red
+    exit 1
+  }
+  Write-Host "[OnethyCode] Instalando dependencias do projeto com Bun..." -ForegroundColor Cyan
+  Push-Location -LiteralPath $currentDir
+  try {
+    & $bunPath install --frozen-lockfile
+    if ($LASTEXITCODE -ne 0) {
+      Write-Host "[OnethyCode] Repetindo 'bun install'..." -ForegroundColor Yellow
+      & $bunPath install
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host "[ERRO] Falha ao instalar dependencias do OnethyCode com Bun." -ForegroundColor Red
+        exit 1
+      }
+    }
+  } finally {
+    Pop-Location
+  }
 }
 
 $onethyCmd = Join-Path $targetDir "onethy.cmd"
@@ -277,54 +439,102 @@ exit $LASTEXITCODE
 '@
 $configContent = [ordered]@{ nodePath = $nodePath; checkout = $currentDir } | ConvertTo-Json -Compress
 
-New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
-Set-Content -Path $launcherPs1 -Value $launcherContent -Encoding ASCII
-[System.IO.File]::WriteAllText($launcherMjs, $launcherMjsContent, [System.Text.UTF8Encoding]::new($false))
-[System.IO.File]::WriteAllText($configPath, $configContent, [System.Text.UTF8Encoding]::new($false))
-Set-Content -Path $onethyCmd -Value $cmdContent -Encoding ASCII
-Set-Content -Path $onethyCodeCmd -Value $cmdContent -Encoding ASCII
-Set-Content -Path $omniCmd -Value $cmdContent -Encoding ASCII
-Set-Content -Path $omnicodeCmd -Value $cmdContent -Encoding ASCII
+if (-not $SkipCli) {
+  New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+  Set-Content -Path $launcherPs1 -Value $launcherContent -Encoding ASCII
+  [System.IO.File]::WriteAllText($launcherMjs, $launcherMjsContent, [System.Text.UTF8Encoding]::new($false))
+  [System.IO.File]::WriteAllText($configPath, $configContent, [System.Text.UTF8Encoding]::new($false))
+  Set-Content -Path $onethyCmd -Value $cmdContent -Encoding ASCII
+  Set-Content -Path $onethyCodeCmd -Value $cmdContent -Encoding ASCII
+  Set-Content -Path $omniCmd -Value $cmdContent -Encoding ASCII
+  Set-Content -Path $omnicodeCmd -Value $cmdContent -Encoding ASCII
 
-Write-Host "[OK] Comandos 'onethy', 'onethy-code' e aliases instalados em: $targetDir" -ForegroundColor Green
-Write-Host "[OK] Agora voce pode abrir qualquer terminal e digitar 'onethy' diretamente!" -ForegroundColor Green
+  Write-Host "[OK] Comandos 'onethy', 'onethy-code', 'omni' e 'omnicode' instalados em: $targetDir" -ForegroundColor Green
+}
 
-# Instala apenas o executavel de producao; nunca instala uma build dev por engano.
 $desktopAppSource = Join-Path $currentDir "dist\desktop\app"
 $desktopExeCandidate = Join-Path $desktopAppSource "OnethyCode.exe"
-if (Test-Path -LiteralPath $desktopExeCandidate -PathType Leaf) {
-  $desktopInstallRoot = Join-Path $env:LOCALAPPDATA "Programs\OnethyCode"
-  $desktopInstallApp = Join-Path $desktopInstallRoot "app"
-  try {
-    Remove-Item -LiteralPath $desktopInstallRoot -Recurse -Force -ErrorAction SilentlyContinue
-    Copy-Item -LiteralPath $desktopAppSource -Destination $desktopInstallApp -Recurse -Force
-    Write-Host "[OK] Aplicacao desktop de producao instalada em: $desktopInstallRoot" -ForegroundColor Green
-    $installedExe = Join-Path $desktopInstallApp "OnethyCode.exe"
-    $wsh = New-Object -ComObject WScript.Shell
-    $iconPath = Join-Path $currentDir "packages\desktop\resources\icons\icon.ico"
-    $shortcutFolders = @(
-      [Environment]::GetFolderPath("Desktop"),
-      [Environment]::GetFolderPath("Programs")
-    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path -LiteralPath $_ -PathType Container) }
-    foreach ($folder in $shortcutFolders) {
-      $lnkPath = Join-Path $folder "OnethyCode.lnk"
-      $shortcut = $wsh.CreateShortcut($lnkPath)
-      $shortcut.TargetPath = $installedExe
-      $shortcut.WorkingDirectory = $desktopInstallApp
-      $shortcut.Description = "OnethyCode — AI Coding Studio Desktop"
-      if (Test-Path -LiteralPath $iconPath -PathType Leaf) {
-        $shortcut.IconLocation = "$iconPath,0"
-      } else {
-        $shortcut.IconLocation = "$installedExe,0"
-      }
-      $shortcut.Save()
-    }
-    Write-Host "[OK] Atalhos do OnethyCode criados na Area de Trabalho e no Menu Iniciar!" -ForegroundColor Green
-  } catch {
-    Write-Warning "Nao foi possivel instalar o executavel desktop OnethyCode: $_"
+$installerBuilder = Join-Path $currentDir "script\build-installer.ts"
+$shouldBuild = $BuildInstaller -or ($BuildDesktop -and -not $SkipDesktop) -or ((-not $SkipDesktop) -and (-not (Test-Path -LiteralPath $desktopExeCandidate -PathType Leaf)))
+if ($shouldBuild) {
+  if (-not (Test-Path -LiteralPath $installerBuilder -PathType Leaf)) {
+    Write-Host "[ERRO] Script de build do instalador nao encontrado em: $installerBuilder" -ForegroundColor Red
+    exit 1
   }
-} else {
-  Write-Host "[INFO] Build desktop de producao nao encontrado em dist\desktop\app\OnethyCode.exe. Gere-a com OPENCODE_CHANNEL=prod antes de executar o instalador." -ForegroundColor Yellow
+  Write-Host "[OnethyCode] Gerando build de producao ($Channel) para CLI + Desktop + Instalador .exe..." -ForegroundColor Cyan
+  & $bunPath $installerBuilder "--channel=$Channel"
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "[ERRO] Falha ao compilar o build de producao ($Channel)." -ForegroundColor Red
+    exit 1
+  }
+}
+
+$desktopInstallRoot = Join-Path $env:LOCALAPPDATA "Programs\OnethyCode"
+$desktopInstallApp = Join-Path $desktopInstallRoot "app"
+$installedDesktopExe = $null
+
+if (-not $SkipDesktop) {
+  if (-not (Test-Path -LiteralPath $desktopExeCandidate -PathType Leaf)) {
+    Write-Host "[ERRO] Executavel de producao nao encontrado em: $desktopExeCandidate" -ForegroundColor Red
+    exit 1
+  }
+
+  $runningDesktop = Get-Process -Name "OnethyCode" -ErrorAction SilentlyContinue | Where-Object {
+    try {
+      $_.Path -and $_.Path.StartsWith($desktopInstallRoot, [System.StringComparison]::OrdinalIgnoreCase)
+    } catch {
+      $false
+    }
+  }
+  if ($runningDesktop) {
+    Write-Host "[ERRO] O OnethyCode Desktop instalado em $desktopInstallRoot esta em execucao. Feche o aplicativo e execute .\install.ps1 novamente." -ForegroundColor Red
+    exit 1
+  }
+
+  if (Test-Path -LiteralPath $desktopInstallRoot) {
+    Remove-Item -LiteralPath $desktopInstallRoot -Recurse -Force
+  }
+  New-Item -ItemType Directory -Path $desktopInstallRoot -Force | Out-Null
+  Copy-Item -LiteralPath $desktopAppSource -Destination $desktopInstallApp -Recurse -Force
+
+  $installedExe = Join-Path $desktopInstallApp "OnethyCode.exe"
+  if (-not (Test-Path -LiteralPath $installedExe -PathType Leaf)) {
+    Write-Host "[ERRO] Falha ao copiar OnethyCode.exe para $desktopInstallApp" -ForegroundColor Red
+    exit 1
+  }
+  $installedDesktopExe = $installedExe
+  Write-Host "[OK] Aplicacao desktop de producao instalada em: $desktopInstallApp" -ForegroundColor Green
+
+  $copiedIcon = Join-Path $desktopInstallApp "icon.ico"
+  $iconCandidates = @(
+    (Join-Path $currentDir "packages\desktop\resources\icons\icon.ico"),
+    (Join-Path $currentDir "packages\desktop\icons\$Channel\icon.ico"),
+    (Join-Path $currentDir "packages\desktop\icons\prod\icon.ico")
+  )
+  $sourceIcon = $iconCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+  if ($sourceIcon) {
+    Copy-Item -LiteralPath $sourceIcon -Destination $copiedIcon -Force
+  }
+
+  $wsh = New-Object -ComObject WScript.Shell
+  $shortcutFolders = @(
+    [Environment]::GetFolderPath("Desktop"),
+    [Environment]::GetFolderPath("Programs")
+  ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path -LiteralPath $_ -PathType Container) }
+  foreach ($folder in $shortcutFolders) {
+    $lnkPath = Join-Path $folder "OnethyCode.lnk"
+    $shortcut = $wsh.CreateShortcut($lnkPath)
+    $shortcut.TargetPath = $installedExe
+    $shortcut.WorkingDirectory = $desktopInstallApp
+    $shortcut.Description = "OnethyCode — Multi-Agent AI Coding Studio"
+    if (Test-Path -LiteralPath $copiedIcon -PathType Leaf) {
+      $shortcut.IconLocation = "$copiedIcon,0"
+    } else {
+      $shortcut.IconLocation = "$installedExe,0"
+    }
+    $shortcut.Save()
+  }
+  Write-Host "[OK] Atalhos do OnethyCode criados na Area de Trabalho e no Menu Iniciar!" -ForegroundColor Green
 }
 Write-Host "==========================================================" -ForegroundColor Cyan
 
@@ -361,7 +571,7 @@ if ($env:ONETHY_SKIP_CUSTOMIZATION_SYNC -ne "1" -and $env:GITHUB_ACTIONS -ne "tr
   }
 }
 
-if ($env:ONETHY_SKIP_PRECOMPILE -ne "1" -and $env:GITHUB_ACTIONS -ne "true" -and $env:CI -ne "true") {
+if (-not $SkipCli -and $env:ONETHY_SKIP_PRECOMPILE -ne "1" -and $env:GITHUB_ACTIONS -ne "true" -and $env:CI -ne "true") {
   $precompileScript = Join-Path $currentDir "packages\cli\script\build-local-cache.ts"
   if (Test-Path -LiteralPath $precompileScript -PathType Leaf) {
     Write-Host "[OnethyCode] Pre-compilando bundle rapido do CLI + TUI..." -ForegroundColor Cyan
@@ -373,33 +583,18 @@ if ($env:ONETHY_SKIP_PRECOMPILE -ne "1" -and $env:GITHUB_ACTIONS -ne "true" -and
   }
 }
 
-$desktopExe = Join-Path $currentDir "dist\desktop\app\OnethyCode.exe"
-if (-not (Test-Path -LiteralPath $desktopExe -PathType Leaf)) {
-  $desktopExe = Join-Path $currentDir "dist\desktop\app\OpenCode.exe"
+$standaloneInstaller = Join-Path $currentDir "dist\installer\OnethyCode-Setup.exe"
+Write-Host ""
+Write-Host "================ Resumo da Instalacao ($Channel) ================" -ForegroundColor Cyan
+if (-not $SkipCli) {
+  Write-Host "  Terminal CLI : onethy | onethy-code | omni | omnicode" -ForegroundColor Green
+  Write-Host "  Abrir Producao : onethy desktop" -ForegroundColor Green
+  Write-Host "  Abrir Dev      : onethy desktopdev" -ForegroundColor Green
 }
-if (Test-Path -LiteralPath $desktopExe -PathType Leaf) {
-  try {
-    $wsh = New-Object -ComObject WScript.Shell
-    $iconPath = Join-Path $currentDir "packages\desktop\resources\icons\icon.ico"
-    $shortcutFolders = @(
-      [Environment]::GetFolderPath("Desktop"),
-      [Environment]::GetFolderPath("Programs")
-    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path -LiteralPath $_ -PathType Container) }
-    foreach ($folder in $shortcutFolders) {
-      $lnkPath = Join-Path $folder "OnethyCode.lnk"
-      $shortcut = $wsh.CreateShortcut($lnkPath)
-      $shortcut.TargetPath = $desktopExe
-      $shortcut.WorkingDirectory = $currentDir
-      $shortcut.Description = "OnethyCode — Multi-Agent AI Coding Studio"
-      if (Test-Path -LiteralPath $iconPath -PathType Leaf) {
-        $shortcut.IconLocation = "$iconPath,0"
-      } else {
-        $shortcut.IconLocation = "$desktopExe,0"
-      }
-      $shortcut.Save()
-    }
-    Write-Host "[OK] Atalho do Aplicativo Desktop 'OnethyCode' criado na Area de Trabalho e no Menu Iniciar!" -ForegroundColor Green
-  } catch {
-    Write-Warning "Nao foi possivel criar atalho do OnethyCode Desktop: $_"
-  }
+if ($installedDesktopExe) {
+  Write-Host "  App Desktop  : $installedDesktopExe" -ForegroundColor Green
 }
+if (Test-Path -LiteralPath $standaloneInstaller -PathType Leaf) {
+  Write-Host "  Instalador   : $standaloneInstaller" -ForegroundColor Green
+}
+Write-Host "==================================================================" -ForegroundColor Cyan

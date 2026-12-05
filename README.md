@@ -4,15 +4,15 @@
 
 ### Engenharia de software com IA — do planejamento ao código verificado.
 
-**Seu workspace open source de desenvolvimento com IA, direto no terminal.**
+**Seu workspace open source de desenvolvimento com IA — no terminal (CLI/TUI) e no app Desktop.**
 
-Roteamento de modelos · Agentes especializados · MCPs · Pesquisa de código · Memória local · Revisão e testes
+Roteamento de modelos · Agentes especializados · Agents Window Desktop · MCPs · Pesquisa de código · Memória local · Revisão e testes
 
 [![OnethyCode CI](https://github.com/danie2022157-ui/onethy-code/actions/workflows/onethy-smoke.yml/badge.svg)](https://github.com/danie2022157-ui/onethy-code/actions/workflows/onethy-smoke.yml)
 [![MIT](https://img.shields.io/badge/Licença-MIT-C8A45D?style=flat-square)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Bun](https://img.shields.io/badge/Bun-1.4.4-F6E9D8?style=flat-square&logo=bun&logoColor=black)](https://bun.sh/)
-[![CLI + TUI](https://img.shields.io/badge/Interface-CLI%20%2B%20TUI-161616?style=flat-square)](#interface-e-comandos)
+[![CLI + TUI + Desktop](https://img.shields.io/badge/Interface-CLI%20%2B%20TUI%20%2B%20Desktop-161616?style=flat-square)](#interface-e-comandos)
 
 <img src="assets/onethy-code-hero.jpg" width="94%" alt="OnethyCode — ambiente de engenharia de software com agentes de IA" />
 
@@ -27,39 +27,46 @@ Roteamento de modelos · Agentes especializados · MCPs · Pesquisa de código �
 
 ## Comece em minutos
 
-Pré-requisitos: **Git, Node.js 20+, Bun (versão fixada no workspace)** e um provedor de IA compatível ou endpoint local configurado.
+### Windows — Instalação rápida (Desktop + Terminal)
 
-**Windows (PowerShell)**
+**Opção 1 — Instalador independente `.exe` (não exige Node.js nem Bun)**
+
+Execute o instalador compilado `OnethyCode-Setup.exe` (gerado em `dist/installer/` via `bun run build:installer` ou baixado nas Releases). Ele instala o aplicativo Desktop de produção (`OnethyCode.exe`) e registra automaticamente os comandos `onethy`, `onethy-code`, `omni`, `omnicode` (e `opencode`, se não houver outro instalado) no terminal.
+
+**Opção 2 — Pelo repositório (1 clique ou PowerShell; instala Node.js LTS, Bun e dependências automaticamente)**
 
 ```powershell
 git clone https://github.com/danie2022157-ui/onethy-code.git
 cd onethy-code
-bun install --frozen-lockfile
-$env:OPENCODE_CHANNEL='prod'
-bun run --cwd packages/desktop build
-bun run --cwd packages/desktop pack
-.\install.ps1
-onethy
 
-# Para remover os launchers e o app desktop instalado:
+# Instala Node.js LTS 20+, Bun e dependencias automaticamente se faltarem,
+# gera o build de producao e configura terminal + Desktop app:
+.\install.ps1
+# Ou dê um duplo clique em: Install-OnethyCode.cmd
+```
+
+Comandos disponíveis após a instalação:
+
+```powershell
+onethy             # Abre a CLI/TUI no terminal
+onethy desktop     # Abre o aplicativo Desktop em producao
+onethy desktopdev  # Abre o aplicativo Desktop em modo dev (checkout local)
+
+# Para remover launchers do terminal, app desktop instalado e atalhos:
 .\uninstall.ps1
 ```
 
-**Linux / macOS (CLI/TUI)**
+### Linux / macOS (CLI/TUI + Desktop build)
 
 ```bash
 git clone https://github.com/danie2022157-ui/onethy-code.git
 cd onethy-code
-bun install --frozen-lockfile
+# Instala Node.js LTS, Bun e dependencias automaticamente se ausentes:
 bash ./install.sh
 onethy
 ```
 
-O `install.sh` instala a CLI/TUI. Para pacotes desktop Linux/macOS, use as instruções de build e distribuição em [`packages/desktop/README.md`](packages/desktop/README.md).
-
-> **No Windows, o instalador também copia o OnethyCode.exe (aplicação desktop Electron de produção)** para `%LOCALAPPDATA%\Programs\OnethyCode` e cria atalhos na Área de Trabalho e no Menu Iniciar. O executável desktop passa a funcionar independentemente do checkout clonado. Linux/macOS continuam usando os pacotes de desktop específicos da plataforma.
->
-> **Importante**: no Windows, execute os comandos de build desktop com `OPENCODE_CHANNEL=prod` **antes** do `install.ps1` para gerar o build de produção (`OnethyCode.exe`). O checkout clonado continua sendo necessário para a CLI `onethy`/`onethy-code`.
+O `install.sh` instala a CLI/TUI em `~/.local/bin` (e no Git Bash/MSYS instala também a build desktop se já gerada). Para pacotes desktop Linux/macOS, use `bun run build:installer` ou [`packages/desktop/README.md`](packages/desktop/README.md).
 
 Abra `/help`, conecte o provedor em `/connect` e consulte `/models`. Leia [requisitos e instruções completas](#instalação-e-primeiros-passos).
 
@@ -116,6 +123,7 @@ Os princípios que orientam o projeto são **liberdade para escolher modelos**, 
 | Área | Funcionalidade | Estado e condições |
 | :--- | :--- | :--- |
 | **CLI e TUI** | Sessões, projetos, modelos, agentes e comandos | Implementado; terminal pode afetar renderização |
+| **Desktop App (Agents Window)** | Sidebar de sessões/projetos, composer completo, 10 telas de Customizations, Explorer/Editor/Terminal/Git/Diff/Browser/Logs e Automations | Electron de produção (`onethy desktop`) e dev (`onethy desktopdev`) |
 | **Omni Fusion** | Roteamento automático/manual e fallback | Provedores conectados, modelos elegíveis |
 | **Agentes especializados** | Seis perfis internos e especialistas importáveis | Seleção e execução dependem de contexto/permissões |
 | **Omni Mission** | Dependências, dispatch e retorno de tarefas | 1–8 tarefas paralelas, limite de execução |
@@ -130,7 +138,7 @@ Os princípios que orientam o projeto são **liberdade para escolher modelos**, 
 | **Automação de interfaces** | Desktop nativo e ferramentas de navegador | Requer runtime/MCP e permissões |
 | **Eficiência** | Perfis economy/balanced/quality, uso e custos | Estimativas dependem dos dados dos provedores |
 | **Debug** | Logs unificados, diagnósticos e estatísticas | Registros locais e cuidados de privacidade |
-| **Instalação** | Scripts Windows/Linux/macOS e CI | Baseado em checkout do código-fonte |
+| **Instalação** | Instalador standalone `.exe` (NSIS) e scripts `Install-OnethyCode.cmd`, `install.ps1` e `install.sh` com auto-instalação de Node.js LTS, Bun e dependências | Instala CLI no terminal e app Desktop de produção |
 
 <img src="assets/onethy-code-tui.png" width="92%" alt="Interface interativa do OnethyCode no terminal" />
 
@@ -412,72 +420,66 @@ O número de tentativas é limitado (padrão 3 quando a correção automática e
 
 | Requisito | Finalidade |
 | :--- | :--- |
-| **Git** | Clonar o projeto e gerenciar mudanças |
-| **Node.js 20+** | Executar o inicializador do OnethyCode |
-| **Bun** | Gerenciar dependências e executar o workspace; o repositório fixa `bun@1.4.4` |
+| **Git** | Clonar o projeto e gerenciar mudanças (instalado via `winget` no Windows se ausente) |
+| **Node.js 20+ (LTS)** | Executar o launcher global em instalações baseadas em checkout (instalado automaticamente se ausente) |
+| **Bun** | Gerenciar dependências e executar o workspace; `bun@1.4.4` fixado (instalado automaticamente se ausente) |
 | **Terminal compatível** | Executar a TUI, com comportamento gráfico variável conforme o host |
 | **Provedor de IA ou modelo local** | Usar funcionalidades que necessitam de modelos |
 | **Ollama, opcional** | Habilitar buscas vetoriais locais |
 
-A instalação atual é feita a partir do **código-fonte**. Não se trata de um instalador totalmente independente que embute todos os recursos do projeto.
+> [!TIP]
+> Se você usar o instalador standalone **`OnethyCode-Setup.exe`** no Windows, ele já embute o runtime Electron de produção e o binário nativo `opencode-cli.exe` — não é necessário instalar Node.js nem Bun manualmente para usar `onethy`, `onethy desktop` e o aplicativo gráfico.
 
-### Windows — PowerShell
+### Windows — Instalação unificada (Terminal + Desktop Produção)
+
+**Via instalador de 1 clique ou PowerShell (instalação automática completa):**
 
 ```powershell
 git clone https://github.com/danie2022157-ui/onethy-code.git
 cd onethy-code
-bun install --frozen-lockfile
-$env:OPENCODE_CHANNEL='prod'
-bun run --cwd packages/desktop build
-bun run --cwd packages/desktop pack
 .\install.ps1
-onethy
 ```
 
-O instalador registra os atalhos do OnethyCode no ambiente do usuário. **Não apague a pasta clonada após instalar**: o comando instalado usa os arquivos existentes nesse checkout.
+Você também pode simplesmente dar duplo clique em `Install-OnethyCode.cmd` na raiz do repositório. O `install.ps1` verifica e instala automaticamente o que estiver faltando (**Node.js LTS 20+**, **Bun**, **Git** quando `winget` estiver disponível e `bun install`), gera/instala o app Desktop de **produção** (`OnethyCode.exe`) em `%LOCALAPPDATA%\Programs\OnethyCode\app`, cria atalhos na Área de Trabalho e Menu Iniciar e registra os comandos no terminal:
 
-O `install.ps1` também instala o **OnethyCode.exe** (aplicação desktop Electron de produção) em `%LOCALAPPDATA%\Programs\OnethyCode\app` e cria atalhos na Área de Trabalho e no Menu Iniciar. O executável desktop funciona de forma independente do checkout clonado.
+- `onethy` (e aliases `onethy-code`, `omni`, `omnicode`) — abre a CLI/TUI
+- `onethy desktop` (ou `onethy app`) — abre o aplicativo Desktop em **produção**
+- `onethy desktopdev` (ou `onethy desktop --dev`) — abre o aplicativo Desktop em **modo dev**
 
-Recomenda-se utilizar uma janela de terminal atualizada e revisar eventuais avisos de compatibilidade da TUI. Se houver problemas na inicialização, obtenha a saída de `onethy --help` e os detalhes do terminal antes de modificar configurações.
+Opções úteis do script no Windows:
 
-**Reparar um atalho do Windows com caminho antigo (`MODULE_NOT_FOUND`, `bin\\onethy.js`):** o comando `onethy` utiliza `%LOCALAPPDATA%\\Microsoft\\WindowsApps\\onethy-config.json`, que contém o caminho absoluto do checkout usado na instalação. Se o repositório for movido, o instalador corrigido tenta localizar o checkout nas pastas ancestrais do caminho salvo, atualizar o atalho e continuar. Se não conseguir, entre na pasta **real** do repositório (a que contém `bin\\onethy.js` e `install.ps1`) e execute novamente:
+- `.\install.ps1 -BuildInstaller` — recompila CLI + Desktop de produção e gera o instalador standalone em `dist\installer\OnethyCode-Setup.exe`
+- `.\install.ps1 -SkipCli` / `-SkipDesktop` / `-SkipDeps` — permite pular etapas específicas
+- `.\uninstall.ps1` (ou `.\uninstall.ps1 -Force`) — remove launchers do terminal, app instalado e atalhos sem apagar seus projetos ou memória
 
-```powershell
-bun install --frozen-lockfile
-.\\install.ps1
-onethy --help
-```
-
-O instalador agora recusa checkouts incompletos, em vez de salvar caminhos quebrados. Este reparo não exclui seus dados nem projetos. Não instale apontando para uma pasta acima ou abaixo do checkout real.
+**Reparar um atalho do Windows com caminho antigo (`MODULE_NOT_FOUND`, `bin\\onethy.js`):** o comando `onethy` utiliza `%LOCALAPPDATA%\\Microsoft\\WindowsApps\\onethy-config.json`. Se você moveu a pasta clonada, entre na pasta real do repositório e execute novamente `.\install.ps1`.
 
 ### Linux e macOS
 
 ```bash
 git clone https://github.com/danie2022157-ui/onethy-code.git
 cd onethy-code
-bun install --frozen-lockfile
 bash ./install.sh
 onethy
 ```
 
-O instalador cria atalhos em `~/.local/bin`; verifique se esse diretório está incluído na variável `PATH`.
+O `install.sh` instala Node.js LTS, Bun e dependências do projeto caso ainda não existam na máquina e cria os comandos `onethy`, `onethy-code`, `omni` e `omnicode` em `~/.local/bin`; verifique se `~/.local/bin` está no seu `PATH`.
 
-### Aplicação desktop no Windows
+### Gerando o instalador `.exe` standalone de produção
 
-O repositório inclui uma aplicação desktop baseada em Electron. O script `install.ps1` instala a CLI/TUI e copia para `%LOCALAPPDATA%\Programs\OnethyCode\app` a build desktop disponível em `dist/desktop/app`, criando atalhos para o executável. Para a instalação de produção, gere o build com `OPENCODE_CHANNEL=prod` (executável `OnethyCode.exe`).
-
-Para preparar uma build desktop de desenvolvimento a partir do checkout (canal padrão `dev`, executável `OnethyCode Dev.exe`):
+Para compilar o binário CLI com a Web UI embarcada, a build Electron de produção (`OPENCODE_CHANNEL=prod`) e empacotar tudo em um único instalador Windows NSIS (`dist/installer/OnethyCode-Setup-<versao>-win-x64.exe` e `dist/installer/OnethyCode-Setup.exe`):
 
 ```powershell
-# Na raiz do repositório, depois de bun install --frozen-lockfile
-$env:OPENCODE_CHANNEL = "dev"
-bun run --cwd packages/desktop build
-bun run --cwd packages/desktop pack
+bun run build:installer
 ```
 
-O empacotamento local para Windows coloca a aplicação completa em `dist/desktop/app/` (incluindo `OnethyCode Dev.exe` e os arquivos de recursos). Execute o `.exe` dentro dessa pasta; **não copie apenas o executável**, pois ele depende dos arquivos que o acompanham. `pack` não cria um instalador NSIS independente nesse fluxo. Para canais `beta`/`prod`, consulte [`packages/desktop/README.md`](packages/desktop/README.md) e a configuração de build; o canal padrão é `dev`.
+Flags suportadas por `script/build-installer.ts`:
 
-A CLI/TUI continua sendo instalada separadamente pelo `install.ps1` e é iniciada com `onethy`. Não apague o checkout clonado: o comando instalado usa os arquivos dessa pasta.
+- `--skip-cli` — reutiliza o binário CLI já compilado em `packages/cli/dist`
+- `--pack-only` — reempacota apenas o instalador NSIS `.exe` a partir de `dist/desktop/app`
+- `--channel=prod|beta|dev` — canal do build (padrão: `prod`)
+
+Ao ser executado em qualquer máquina Windows, `OnethyCode-Setup.exe` instala o app `OnethyCode.exe`, cria atalhos no sistema e grava os shims de terminal (`onethy.cmd`, `onethy-code.cmd`, `omni.cmd`, `omnicode.cmd`, além de `opencode.cmd` se não houver outro instalado) com suporte direto a `onethy`, `onethy desktop` e `onethy desktopdev`. Na desinstalação pelo Painel de Controle/Configurações do Windows, remove apenas os shims que pertencem à própria instalação.
 
 ### Primeiro acesso
 
@@ -535,6 +537,8 @@ A CLI também possui subcomandos que não dependem de uma sessão gráfica abert
 
 ```bash
 onethy --help
+onethy desktop
+onethy desktopdev
 onethy models
 onethy auth list
 onethy mcp list
@@ -902,13 +906,13 @@ Para comunicar uma vulnerabilidade, siga [SECURITY.md](SECURITY.md). Para termos
 
 ## English overview
 
-**OnethyCode is an open-source, terminal-first AI software engineering workspace built on OpenCode.** It combines CLI/TUI workflows, configurable model selection, specialized coding agents, local memory, tool discovery, MCP integrations and Git-aware verification.
+**OnethyCode is an open-source AI software engineering workspace built on OpenCode — across CLI/TUI and a full Electron Desktop app (Agents Window).** It combines terminal and visual workflows, configurable model selection, specialized coding agents, local memory, tool discovery, MCP integrations, customizations, and Git-aware verification.
 
-**Core capabilities:** Omni Fusion model routing and bounded failover; Omni Mission dependency-aware task orchestration; child agents and optional isolated worktrees; Omni Intelligence code/history/tool search and optional local Ollama embeddings; Omni Heal diagnosis and repair attempts; Memory Bank; Code Mode; MCP management and compatible customizations.
+**Core capabilities:** Agents Window desktop workspace (sessions/projects sidebar, full composer with model/agent/effort controls, 10 customization screens, explorer/editor/terminal/git/diff/browser/logs auxiliary panels); Omni Fusion model routing and bounded failover; Omni Mission dependency-aware task orchestration; child agents and optional isolated worktrees; Omni Intelligence code/history/tool search and optional local Ollama embeddings; Omni Heal diagnosis and repair attempts; Memory Bank; Code Mode; MCP management and compatible customizations.
 
 **Developer control comes first:** explicit permissions, verifiable task results, bounded concurrency, local storage for project context and no assumption that third-party accounts or tools are universally available. Project maturity is active development, and real-provider integration tests are still necessary before production deployment.
 
-**Getting started:** Install Git, Node.js 20+ and the Bun version pinned by the workspace. Clone this repo, run `bun install --frozen-lockfile`, then use `install.ps1` on Windows or `install.sh` on Linux/macOS. Start `onethy` and open `/help`.
+**Getting started:** Run the standalone Windows installer (`bun run build:installer` -> `dist/installer/OnethyCode-Setup.exe`), or clone this repository and run `Install-OnethyCode.cmd` / `.\install.ps1` on Windows or `bash ./install.sh` on Linux/macOS (missing Node.js 20+ LTS, Bun, and workspace dependencies are installed automatically). Launch `onethy` for the terminal CLI/TUI, `onethy desktop` for the production Desktop app, or `onethy desktopdev` for Desktop dev mode.
 
 [Installation](#instalação-e-primeiros-passos) · [Features](#funcionalidades-em-detalhes) · [Architecture](#arquitetura-do-sistema) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 

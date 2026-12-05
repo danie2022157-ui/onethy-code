@@ -36,6 +36,7 @@
     "typecheck:profile": "bun script/profile-typecheck.ts",
     "typecheck:profile:packages": "bun script/profile-typecheck-packages.ts",
     "pack": "bun run script/pack.ts",
+    "build:installer": "bun run script/build-installer.ts",
     "upgrade-opentui": "bun run script/upgrade-opentui.ts",
     "postinstall": "bun run --cwd packages/core fix-node-pty && bun script/onethy-customizations-bootstrap.mjs",
     "prepare": "husky",

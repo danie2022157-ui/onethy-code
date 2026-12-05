@@ -25,12 +25,120 @@
   ${EndIf}
 !macroend
 
+!macro resolveCliShimDir OUT_VAR
+  ReadEnvStr ${OUT_VAR} "OPENCODE_CLI_SHIM_DIR"
+  ${If} ${OUT_VAR} == ""
+    StrCpy ${OUT_VAR} "$LOCALAPPDATA\Microsoft\WindowsApps"
+  ${EndIf}
+!macroend
+
+!macro writeOnethyCliShim DIR NAME
+  ClearErrors
+  FileOpen $R1 "${DIR}\${NAME}" w
+  ${IfNot} ${Errors}
+    FileWrite $R1 "@echo off$\r$\n"
+    FileWrite $R1 "rem OnethyCode-CLI-Shim:$INSTDIR$\r$\n"
+    FileWrite $R1 "setlocal$\r$\n"
+    FileWrite $R1 'set "ONETHY_ACTIVE=1"$\r$\n'
+    FileWrite $R1 'set "OMNICODE_ACTIVE=1"$\r$\n'
+    FileWrite $R1 'set "ONETHY_ANTIGRAVITY_AUTH=1"$\r$\n'
+    FileWrite $R1 'set "OPENCODE_CLI_NAME=onethy"$\r$\n'
+    FileWrite $R1 'set "OPENCODE_THEME=onethy"$\r$\n'
+    FileWrite $R1 'if /I "%~1"=="desktopdev" goto :launch_desktop_dev$\r$\n'
+    FileWrite $R1 'if /I "%~1"=="app" goto :launch_desktop$\r$\n'
+    FileWrite $R1 'if /I "%~1"=="desktop" goto :launch_desktop$\r$\n'
+    FileWrite $R1 '"$INSTDIR\resources\opencode-cli.exe" %*$\r$\n'
+    FileWrite $R1 "exit /b %ERRORLEVEL%$\r$\n"
+    FileWrite $R1 ":launch_desktop$\r$\n"
+    FileWrite $R1 'start "" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" %2 %3 %4 %5 %6 %7 %8 %9$\r$\n'
+    FileWrite $R1 "exit /b 0$\r$\n"
+    FileWrite $R1 ":launch_desktop_dev$\r$\n"
+    FileWrite $R1 'if exist "%LOCALAPPDATA%\Microsoft\WindowsApps\onethy-launcher.mjs" ($\r$\n'
+    FileWrite $R1 '  node "%LOCALAPPDATA%\Microsoft\WindowsApps\onethy-launcher.mjs" desktopdev %2 %3 %4 %5 %6 %7 %8 %9$\r$\n'
+    FileWrite $R1 "  exit /b %ERRORLEVEL%$\r$\n"
+    FileWrite $R1 ")$\r$\n"
+    FileWrite $R1 'if defined ONETHY_INSTALL_ROOT if exist "%ONETHY_INSTALL_ROOT%\bin\onethy.js" ($\r$\n'
+    FileWrite $R1 '  node "%ONETHY_INSTALL_ROOT%\bin\onethy.js" desktopdev %2 %3 %4 %5 %6 %7 %8 %9$\r$\n'
+    FileWrite $R1 "  exit /b %ERRORLEVEL%$\r$\n"
+    FileWrite $R1 ")$\r$\n"
+    FileWrite $R1 "echo [OnethyCode] Modo dev requer o repositorio local configurado via install.ps1. Para producao use: onethy desktop$\r$\n"
+    FileWrite $R1 "exit /b 1$\r$\n"
+    FileClose $R1
+  ${EndIf}
+!macroend
+
+!macro installCliShims
+  ${If} ${FileExists} "$INSTDIR\resources\opencode-cli.exe"
+    !insertmacro resolveCliShimDir $R0
+    CreateDirectory "$R0"
+    !insertmacro writeOnethyCliShim "$R0" "onethy.cmd"
+    !insertmacro writeOnethyCliShim "$R0" "onethy-code.cmd"
+    !insertmacro writeOnethyCliShim "$R0" "omni.cmd"
+    !insertmacro writeOnethyCliShim "$R0" "omnicode.cmd"
+
+    StrCpy $R4 "1"
+    ${If} ${FileExists} "$R0\opencode.cmd"
+      StrCpy $R4 "0"
+      ClearErrors
+      FileOpen $R1 "$R0\opencode.cmd" r
+      ${IfNot} ${Errors}
+        FileRead $R1 $R2
+        FileRead $R1 $R2
+        FileClose $R1
+        StrCpy $R3 $R2 24
+        ${If} $R3 == "rem OnethyCode-CLI-Shim:"
+          StrCpy $R4 "1"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    ${If} $R4 == "1"
+      ClearErrors
+      FileOpen $R1 "$R0\opencode.cmd" w
+      ${IfNot} ${Errors}
+        FileWrite $R1 "@echo off$\r$\n"
+        FileWrite $R1 "rem OnethyCode-CLI-Shim:$INSTDIR$\r$\n"
+        FileWrite $R1 '"$INSTDIR\resources\opencode-cli.exe" %*$\r$\n'
+        FileWrite $R1 "exit /b %ERRORLEVEL%$\r$\n"
+        FileClose $R1
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro removeOwnedCliShim DIR NAME
+  ${If} ${FileExists} "${DIR}\${NAME}"
+    ClearErrors
+    FileOpen $R1 "${DIR}\${NAME}" r
+    ${IfNot} ${Errors}
+      FileRead $R1 $R2
+      FileRead $R1 $R2
+      FileClose $R1
+      StrCpy $R3 "rem OnethyCode-CLI-Shim:$INSTDIR"
+      ${If} $R2 == "$R3$\r$\n"
+      ${OrIf} $R2 == "$R3$\n"
+      ${OrIf} $R2 == "$R3"
+        Delete "${DIR}\${NAME}"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro uninstallCliShims
+  !insertmacro resolveCliShimDir $R0
+  !insertmacro removeOwnedCliShim "$R0" "onethy.cmd"
+  !insertmacro removeOwnedCliShim "$R0" "onethy-code.cmd"
+  !insertmacro removeOwnedCliShim "$R0" "omni.cmd"
+  !insertmacro removeOwnedCliShim "$R0" "omnicode.cmd"
+  !insertmacro removeOwnedCliShim "$R0" "opencode.cmd"
+!macroend
+
 !macro customInstall
   ; Chromium's sandbox needs read/execute access to the installed runtime files.
   ; https://github.com/electron/electron/issues/49143#issuecomment-3618354787
   nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$INSTDIR" /grant "*S-1-15-2-2:(OI)(CI)(RX)"'
   Pop $0
   !insertmacro leaveSharedInstall
+  !insertmacro installCliShims
 !macroend
 
 ; Removes this channel's files from the shared directory, and the directory with the files every
@@ -56,6 +164,7 @@
 !macro customUnInstall
   ${IfNot} ${isUpdated}
     !insertmacro removeStagedUpdates $INSTDIR
+    !insertmacro uninstallCliShims
   ${EndIf}
 !macroend
 
