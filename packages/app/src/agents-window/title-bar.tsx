@@ -552,6 +552,9 @@ export function AgentsTitleBar() {
               <Menu.Item onSelect={() => navigate("/automations")}>
                 <span>{tr("Automations", "Automações")}</span>
               </Menu.Item>
+              <Menu.Item onSelect={() => navigate("/git")}>
+                <span>{tr("Git Manager", "Gerenciador Git")}</span>
+              </Menu.Item>
               <Menu.Item onSelect={() => void command.trigger("workbench.desktop.control", "palette")}>
                 <span>{tr("Desktop Computer Use", "Controle Desktop")}</span>
               </Menu.Item>

@@ -26,6 +26,7 @@ import {
   AgentsIcon,
   ExplorerIcon,
   ExtensionsBlocksIcon,
+  GitBranchIcon,
   McpPlugIcon,
   SearchCodeIcon,
   SessionsIcon,
@@ -1217,6 +1218,17 @@ export function AgentsSidebar() {
             <span class="flex items-center gap-2">
               <AutomationsClockIcon size={14} class="text-v2-icon-icon-muted" />
               <span>{tr("Automations", "Automações")}</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            data-slot="agents-sidebar-action"
+            data-active={location.pathname.startsWith("/git") ? "true" : "false"}
+            onClick={() => navigate("/git")}
+          >
+            <span class="flex items-center gap-2">
+              <GitBranchIcon size={14} class="text-v2-icon-icon-muted" />
+              <span>Git</span>
             </span>
           </button>
         </div>

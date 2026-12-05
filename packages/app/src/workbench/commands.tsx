@@ -107,6 +107,12 @@ export function useWorkbenchCommands() {
       onSelect: () => navigate("/automations"),
     },
     {
+      id: "workbench.git.view",
+      title: tr("Open Full Git Manager (/git)", "Abrir Gerenciador Git Completo (/git)"),
+      category: "OnethyCode",
+      onSelect: () => navigate("/git"),
+    },
+    {
       id: "workbench.customizations.overview",
       title: tr("Open Customizations Overview", "Abrir Visão Geral de Customizações"),
       category: "OnethyCode",

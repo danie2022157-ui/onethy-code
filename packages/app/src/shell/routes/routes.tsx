@@ -22,6 +22,9 @@ const SettingsScreen = lazy(() => import("@/settings/shell").then((module) => ({
 const AutomationsRoute = lazy(() =>
   import("@/automations/view").then((module) => ({ default: module.AutomationsView })),
 )
+const GitRoute = lazy(() =>
+  import("@/git/view").then((module) => ({ default: module.GitView })),
+)
 
 const CustomizationsRoute = lazy(() =>
   import("@/customizations/route").then((module) => ({ default: module.CustomizationsRoute })),
@@ -50,6 +53,7 @@ export function preloadRoute(url: string) {
   if (pathname === "/settings") return SettingsScreen.preload().then(() => undefined)
 
   if (pathname === "/automations") return AutomationsRoute.preload().then(() => undefined)
+  if (pathname === "/git") return GitRoute.preload().then(() => undefined)
 
   if (pathname === "/customizations" || pathname.startsWith("/customizations/"))
     return CustomizationsRoute.preload().then(() => undefined)
@@ -66,6 +70,7 @@ export function AppRoutes() {
       <Route path="/" component={Home} />
       <Route path="/settings" component={SettingsScreen} />
       <Route path="/automations" component={AutomationsRoute} />
+      <Route path="/git" component={GitRoute} />
       <Route path="/customizations" component={CustomizationsRoute} />
       <Route path="/customizations/:section" component={CustomizationsRoute} />
       <Route

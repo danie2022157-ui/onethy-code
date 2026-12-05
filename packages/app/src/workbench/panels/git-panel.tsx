@@ -1,5 +1,6 @@
+import { useNavigate } from "@solidjs/router"
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
-import type { LocationGetOutput, VcsFileStatus, VcsInfo, WorktreeDirectory } from "@opencode/client/promise"
+import type { GitFileEntry, GitSummary, LocationGetOutput, WorktreeDirectory } from "@opencode/client/promise"
 import { FileIcon } from "@opencode/ui/file-icon"
 import { Icon } from "@opencode/ui/icon"
 import { Loader } from "@opencode/ui/loader"
@@ -10,7 +11,7 @@ import { ServerConnection } from "@/runtime/server/registry"
 import { showToast } from "@/shell/notifications/toast"
 import { useTabs } from "@/shell/tabs/tabs"
 import { GitBranchIcon, SkillsSparkIcon } from "../icons"
-import { useWorkbench, type ShellRunResult } from "../state"
+import { useWorkbench } from "../state"
 
 export type GitFileChange = {
   path: string
@@ -28,10 +29,10 @@ export type ParsedGitStatus = {
   unstaged: GitFileChange[]
 }
 
-type ShellDialect = "posix" | "powershell" | "cmd"
 type BusyAction =
   | "refresh"
   | "init"
+  | "fetch"
   | "pull"
   | "push"
   | "commit"
@@ -131,23 +132,23 @@ export function parseGitPorcelain(output: string): ParsedGitStatus {
 }
 
 export function GitPanel() {
+  const navigate = useNavigate()
   const workbench = useWorkbench()
   const tabs = useTabs()
   const { tr } = useOnethyI18n()
 
   const [initialLoading, setInitialLoading] = createSignal(false)
   const [busyAction, setBusyAction] = createSignal<BusyAction | undefined>(undefined)
-  const [vcsInfo, setVcsInfo] = createSignal<VcsInfo | undefined>(undefined)
+  const [summary, setSummary] = createSignal<GitSummary | undefined>(undefined)
   const [projectInfo, setProjectInfo] = createSignal<LocationGetOutput["project"] | undefined>(undefined)
   const [branches, setBranches] = createSignal<readonly string[]>([])
-  const [vcsStatusRows, setVcsStatusRows] = createSignal<readonly VcsFileStatus[]>([])
-  const [porcelain, setPorcelain] = createSignal<ParsedGitStatus>({ staged: [], unstaged: [] })
   const [worktrees, setWorktrees] = createSignal<readonly WorktreeDirectory[]>([])
   const [loadError, setLoadError] = createSignal<string | undefined>(undefined)
 
   const [branchMenuOpen, setBranchMenuOpen] = createSignal(false)
   const [branchInput, setBranchInput] = createSignal("")
   const [commitMessage, setCommitMessage] = createSignal("")
+  const [amendCommit, setAmendCommit] = createSignal(false)
 
   const [stagedOpen, setStagedOpen] = createSignal(true)
   const [changesOpen, setChangesOpen] = createSignal(true)
@@ -164,22 +165,15 @@ export function GitPanel() {
   let branchInputRef: HTMLInputElement | undefined
   let worktreeBranchRef: HTMLInputElement | undefined
   let loadGeneration = 0
-  let cachedDialectKey: string | undefined
-  let cachedDialect: ShellDialect | undefined
 
   const isBusy = createMemo(() => busyAction() !== undefined)
-  const hasGitRepo = createMemo(() => Boolean(vcsInfo()?.provider))
-  const currentBranch = createMemo(() => vcsInfo()?.branch.current || vcsInfo()?.branch.default || "")
-
-  const diffStatsByFile = createMemo(() => {
-    const map = new Map<string, VcsFileStatus>()
-    for (const row of vcsStatusRows()) {
-      const normalized = normalizeRelativePath(row.file)
-      if (!normalized) continue
-      map.set(normalized, row)
-    }
-    return map
-  })
+  const hasGitRepo = createMemo(() => Boolean(summary()?.isRepo))
+  const currentBranch = createMemo(() => summary()?.branch || "")
+  const stagedFiles = createMemo<readonly GitFileEntry[]>(() => summary()?.staged ?? [])
+  const unstagedFiles = createMemo<readonly GitFileEntry[]>(() => summary()?.unstaged ?? [])
+  const aheadCount = createMemo(() => summary()?.ahead ?? 0)
+  const behindCount = createMemo(() => summary()?.behind ?? 0)
+  const stashCount = createMemo(() => summary()?.stashCount ?? 0)
 
   const filteredBranches = createMemo(() => {
     const query = branchInput().trim().toLowerCase()
@@ -193,7 +187,7 @@ export function GitPanel() {
     return branches().some((name) => name === candidate)
   })
 
-  const totalChanges = createMemo(() => porcelain().staged.length + porcelain().unstaged.length)
+  const totalChanges = createMemo(() => stagedFiles().length + unstagedFiles().length)
 
   const worktreeErrorMessage = createMemo(() => {
     const current = worktreeError()
@@ -201,15 +195,6 @@ export function GitPanel() {
     if (current.kind === "invalid-branch") return tr("Invalid branch name.", "Nome de branch inválido.")
     return current.message
   })
-
-  const formatShellFailure = (result: ShellRunResult) => {
-    if (result.error) return result.error
-    const line = firstNonEmptyLine(result.output)
-    if (line) return line
-    return tr("Command exited with code {{code}}.", "Comando encerrado com código {{code}}.", {
-      code: result.exit ?? tr("unknown", "desconhecido"),
-    })
-  }
 
   const changeCodeLabel = (code: string) => {
     if (code === "M") return tr("Modified", "Modificado")
@@ -237,38 +222,6 @@ export function GitPanel() {
     onCleanup(() => clearTimeout(timer))
   })
 
-  const resolveDialect = async (directory: string): Promise<ShellDialect> => {
-    const ctx = workbench.activeServerCtx()
-    const conn = workbench.activeServer()
-    if (!ctx || !conn) return isWindowsPath(directory) ? "powershell" : "posix"
-
-    const cacheKey = `${ServerConnection.key(conn)}::${directory}`
-    if (cachedDialectKey === cacheKey && cachedDialect) return cachedDialect
-
-    const entries = await ctx.sdk.api.config.get({ location: { directory } }).catch(() => [])
-    const configured = entries
-      .flatMap((entry) => (entry.type === "document" && entry.info.shell ? [entry.info.shell] : []))
-      .at(-1)
-
-    if (configured) {
-      cachedDialectKey = cacheKey
-      cachedDialect = dialectFromShellPath(configured)
-      return cachedDialect
-    }
-
-    const shells = await ctx.sdk.api.config.shells().catch(() => [])
-    const first = shells[0]
-    const resolved = first
-      ? dialectFromShellPath(first.path || first.name)
-      : isWindowsPath(directory)
-        ? "powershell"
-        : "posix"
-
-    cachedDialectKey = cacheKey
-    cachedDialect = resolved
-    return resolved
-  }
-
   const loadGitState = async (opts?: { refreshWorktrees?: boolean; showSpinner?: boolean }) => {
     const ctx = workbench.activeServerCtx()
     const location = workbench.activeLocation()
@@ -279,9 +232,9 @@ export function GitPanel() {
     const generation = ++loadGeneration
     if (opts?.showSpinner) setInitialLoading(true)
 
-    const [vcsRes, locRes] = await Promise.all([
-      ctx.sdk.api.vcs
-        .get({ location })
+    const [summaryRes, locRes] = await Promise.all([
+      ctx.sdk.api.experimental.git
+        .summary({ location })
         .then((res) => ({ ok: true as const, data: res.data }))
         .catch((err) => ({ ok: false as const, message: errorMessage(err) })),
       ctx.sdk.api.location.get({ location }).catch(() => undefined),
@@ -289,27 +242,25 @@ export function GitPanel() {
 
     if (generation !== loadGeneration) return
 
-    if (!vcsRes.ok) {
+    if (!summaryRes.ok) {
       batch(() => {
         setInitialLoading(false)
-        setVcsInfo(undefined)
+        setSummary(undefined)
         setProjectInfo(locRes?.project)
-        setLoadError(vcsRes.message)
+        setLoadError(summaryRes.message)
       })
       return
     }
 
-    const info = vcsRes.data
+    const nextSummary = summaryRes.data
     const project = locRes?.project
 
-    if (!info.provider) {
+    if (!nextSummary.isRepo) {
       batch(() => {
         setInitialLoading(false)
-        setVcsInfo(info)
+        setSummary(nextSummary)
         setProjectInfo(project)
         setBranches([])
-        setVcsStatusRows([])
-        setPorcelain({ staged: [], unstaged: [] })
         setWorktrees([])
         setLoadError(undefined)
       })
@@ -321,33 +272,22 @@ export function GitPanel() {
       if (generation !== loadGeneration) return
     }
 
-    const [statusRes, branchRes, porcelainRes, worktreeRes] = await Promise.all([
-      ctx.sdk.api.vcs.status({ location }).catch(() => undefined),
-      ctx.sdk.api.vcs.branch.list({ location, limit: 100 }).catch(() => undefined),
-      workbench.runShellCommand("git -c core.quotepath=false status --porcelain=v1 -uall", {
-        cwd: dir,
-        timeout: 15_000,
-      }),
+    const [branchRes, worktreeRes] = await Promise.all([
+      ctx.sdk.api.experimental.git.branches({ location }).catch(() => undefined),
       project?.id ? ctx.sdk.api.worktree.list({ projectID: project.id }).catch(() => []) : Promise.resolve([]),
     ])
 
     if (generation !== loadGeneration) return
 
-    const parsed = porcelainRes.exit === 0 ? parseGitPorcelain(porcelainRes.output) : { staged: [], unstaged: [] }
-    const porcelainError =
-      porcelainRes.exit === 0
-        ? undefined
-        : porcelainRes.error || firstNonEmptyLine(porcelainRes.output) || undefined
+    const localBranches = (branchRes?.data ?? []).filter((item) => !item.remote).map((item) => item.name)
 
     batch(() => {
       setInitialLoading(false)
-      setVcsInfo(info)
+      setSummary(nextSummary)
       setProjectInfo(project)
-      setVcsStatusRows(statusRes?.data ?? [])
-      setBranches(branchRes?.data ?? [])
-      setPorcelain(parsed)
+      setBranches(localBranches)
       setWorktrees(worktreeRes ?? [])
-      setLoadError(porcelainError)
+      setLoadError(undefined)
     })
   }
 
@@ -355,14 +295,13 @@ export function GitPanel() {
   createEffect(() => {
     workbench.activeServerCtx()
     workbench.activeDirectory()
-    cachedDialectKey = undefined
-    cachedDialect = undefined
 
     batch(() => {
-      setVcsInfo(undefined)
+      setSummary(undefined)
       setProjectInfo(undefined)
       setBranchMenuOpen(false)
       setBranchInput("")
+      setAmendCommit(false)
       setCreatingWorktree(false)
       setWorktreeBranch("")
       setWorktreeName("")
@@ -383,45 +322,51 @@ export function GitPanel() {
       loadGeneration += 1
       batch(() => {
         setInitialLoading(false)
-        setVcsInfo(undefined)
+        setSummary(undefined)
         setProjectInfo(undefined)
         setBranches([])
-        setVcsStatusRows([])
-        setPorcelain({ staged: [], unstaged: [] })
         setWorktrees([])
       })
       return
     }
 
-    void untrack(() => loadGitState({ showSpinner: !vcsInfo() }))
+    void untrack(() => loadGitState({ showSpinner: !summary() }))
   })
 
   const runGitMutation = async (
     action: BusyAction,
-    command: string,
-    messages: { successTitle: string; successDescription?: string; errorTitle: string },
+    execute: (
+      ctx: NonNullable<ReturnType<typeof workbench.activeServerCtx>>,
+      location: NonNullable<ReturnType<typeof workbench.activeLocation>>,
+    ) => Promise<{ data?: { ok?: boolean; message?: string; output?: string } }>,
+    messages: { successTitle: string; successDescription?: string; errorTitle: string; silentSuccess?: boolean },
   ) => {
-    const dir = workbench.activeDirectory()
-    if (!dir || isBusy()) return false
+    const ctx = workbench.activeServerCtx()
+    const location = workbench.activeLocation()
+    if (!ctx || !location || isBusy()) return false
 
     setBusyAction(action)
-    const result = await workbench.runShellCommand(command, { cwd: dir, timeout: 60_000 })
+    const outcome = await execute(ctx, location)
+      .then((res) => ({ ok: true as const, detail: res.data?.message || res.data?.output }))
+      .catch((err) => ({ ok: false as const, message: errorMessage(err) }))
     setBusyAction(undefined)
 
-    if (!isShellSuccess(result)) {
+    if (!outcome.ok) {
       showToast({
         variant: "error",
         title: messages.errorTitle,
-        description: formatShellFailure(result),
+        description: outcome.message,
       })
       return false
     }
 
-    showToast({
-      variant: "success",
-      title: messages.successTitle,
-      description: messages.successDescription,
-    })
+    if (!messages.silentSuccess) {
+      showToast({
+        variant: "success",
+        title: messages.successTitle,
+        description: messages.successDescription ?? (outcome.detail ? firstNonEmptyLine(outcome.detail) : undefined),
+      })
+    }
     workbench.bumpGitRevision()
     return true
   }
@@ -461,18 +406,38 @@ export function GitPanel() {
     setBusyAction(undefined)
   }
 
+  const handleFetch = async () => {
+    await runGitMutation(
+      "fetch",
+      (ctx, location) => ctx.sdk.api.experimental.git.fetch({ location, prune: true }),
+      {
+        successTitle: tr("Git Fetch completed", "Git Fetch concluído"),
+        errorTitle: tr("Git Fetch failed", "Falha no Git Fetch"),
+      },
+    )
+  }
+
   const handlePull = async () => {
-    await runGitMutation("pull", "git pull", {
-      successTitle: tr("Git Pull completed", "Git Pull concluído"),
-      errorTitle: tr("Git Pull failed", "Falha no Git Pull"),
-    })
+    await runGitMutation(
+      "pull",
+      (ctx, location) => ctx.sdk.api.experimental.git.pull({ location }),
+      {
+        successTitle: tr("Git Pull completed", "Git Pull concluído"),
+        errorTitle: tr("Git Pull failed", "Falha no Git Pull"),
+      },
+    )
   }
 
   const handlePush = async () => {
-    await runGitMutation("push", "git push", {
-      successTitle: tr("Git Push completed", "Git Push concluído"),
-      errorTitle: tr("Git Push failed", "Falha no Git Push"),
-    })
+    const needsUpstream = !summary()?.upstream
+    await runGitMutation(
+      "push",
+      (ctx, location) => ctx.sdk.api.experimental.git.push({ location, setUpstream: needsUpstream }),
+      {
+        successTitle: tr("Git Push completed", "Git Push concluído"),
+        errorTitle: tr("Git Push failed", "Falha no Git Push"),
+      },
+    )
   }
 
   const handleToggleBranchMenu = () => {
@@ -485,18 +450,20 @@ export function GitPanel() {
   }
 
   const handleSwitchBranch = async (branchName: string) => {
-    const dir = workbench.activeDirectory()
-    if (!dir || isBusy() || branchName === currentBranch()) {
+    if (isBusy() || branchName === currentBranch()) {
       setBranchMenuOpen(false)
       return
     }
 
-    const dialect = await resolveDialect(dir)
-    const ok = await runGitMutation("branch", `git checkout ${quoteShellArg(branchName, dialect)}`, {
-      successTitle: tr("Branch switched", "Branch alterada"),
-      successDescription: branchName,
-      errorTitle: tr("Failed to switch branch", "Falha ao trocar de branch"),
-    })
+    const ok = await runGitMutation(
+      "branch",
+      (ctx, location) => ctx.sdk.api.experimental.git.branch.checkout({ location, name: branchName }),
+      {
+        successTitle: tr("Branch switched", "Branch alterada"),
+        successDescription: branchName,
+        errorTitle: tr("Failed to switch branch", "Falha ao trocar de branch"),
+      },
+    )
 
     if (ok) {
       setBranchMenuOpen(false)
@@ -506,10 +473,9 @@ export function GitPanel() {
 
   const handleCreateBranch = async (event?: SubmitEvent) => {
     event?.preventDefault()
-    const dir = workbench.activeDirectory()
     const candidate = branchInput().trim()
 
-    if (!dir || isBusy() || !candidate) return
+    if (isBusy() || !candidate) return
 
     if (!isValidBranchName(candidate)) {
       showToast({
@@ -523,12 +489,15 @@ export function GitPanel() {
       return
     }
 
-    const dialect = await resolveDialect(dir)
-    const ok = await runGitMutation("branch", `git checkout -b ${quoteShellArg(candidate, dialect)}`, {
-      successTitle: tr("Branch created", "Branch criada"),
-      successDescription: candidate,
-      errorTitle: tr("Failed to create branch", "Falha ao criar branch"),
-    })
+    const ok = await runGitMutation(
+      "branch",
+      (ctx, location) => ctx.sdk.api.experimental.git.branch.checkout({ location, name: candidate, create: true }),
+      {
+        successTitle: tr("Branch created", "Branch criada"),
+        successDescription: candidate,
+        errorTitle: tr("Failed to create branch", "Falha ao criar branch"),
+      },
+    )
 
     if (ok) {
       setBranchMenuOpen(false)
@@ -537,12 +506,11 @@ export function GitPanel() {
   }
 
   const handleCommit = async () => {
-    const dir = workbench.activeDirectory()
     const message = commitMessage().trim()
 
-    if (!dir || isBusy()) return
+    if (isBusy()) return
 
-    if (porcelain().staged.length === 0) {
+    if (stagedFiles().length === 0 && !amendCommit()) {
       showToast({
         variant: "default",
         title: tr("No staged changes", "Nenhuma alteração preparada"),
@@ -562,24 +530,29 @@ export function GitPanel() {
       return
     }
 
-    const dialect = await resolveDialect(dir)
-    const command = buildSafeCommitCommand(message, dialect)
-
-    const ok = await runGitMutation("commit", command, {
-      successTitle: tr("Commit created successfully", "Commit criado com sucesso"),
-      successDescription: firstNonEmptyLine(message),
-      errorTitle: tr("Failed to create commit", "Falha ao criar commit"),
-    })
+    const amend = amendCommit()
+    const ok = await runGitMutation(
+      "commit",
+      (ctx, location) => ctx.sdk.api.experimental.git.commit.create({ location, message, amend }),
+      {
+        successTitle: amend
+          ? tr("Commit amended successfully", "Commit emendado com sucesso")
+          : tr("Commit created successfully", "Commit criado com sucesso"),
+        successDescription: firstNonEmptyLine(message),
+        errorTitle: tr("Failed to create commit", "Falha ao criar commit"),
+      },
+    )
 
     if (ok) {
       setCommitMessage("")
+      setAmendCommit(false)
     }
   }
 
   const handleGenerateWithAI = () => {
-    const stagedFiles = porcelain().staged.map((item) => item.path)
-    const unstagedFiles = porcelain().unstaged.map((item) => item.path)
-    const files = stagedFiles.length > 0 ? stagedFiles : unstagedFiles
+    const stagedList = stagedFiles().map((item) => item.path)
+    const unstagedList = unstagedFiles().map((item) => item.path)
+    const files = stagedList.length > 0 ? stagedList : unstagedList
 
     const scopeHint =
       files.length > 0
@@ -594,7 +567,7 @@ export function GitPanel() {
         : ""
 
     const target =
-      stagedFiles.length > 0
+      stagedList.length > 0
         ? tr("the staged changes (git diff --cached)", "as alterações preparadas (git diff --cached)")
         : tr("the current changes (git diff)", "as alterações atuais (git diff)")
     const prompt = tr(
@@ -616,125 +589,63 @@ export function GitPanel() {
 
   const handleStageFile = async (event: MouseEvent, filePath: string) => {
     event.stopPropagation()
-    const dir = workbench.activeDirectory()
-    if (!dir || isBusy()) return
-
-    const dialect = await resolveDialect(dir)
-    const sep = doubleDashArg(dialect)
-
-    setBusyAction("stage")
-    const result = await workbench.runShellCommand(`git add ${sep} ${quoteShellArg(filePath, dialect)}`, {
-      cwd: dir,
-      timeout: 15_000,
-    })
-    setBusyAction(undefined)
-
-    if (!isShellSuccess(result)) {
-      showToast({
-        variant: "error",
-        title: tr("Failed to stage file", "Falha ao preparar arquivo"),
-        description: formatShellFailure(result),
-      })
-      return
-    }
-
-    setConfirmDiscardPath(undefined)
-    workbench.bumpGitRevision()
+    const ok = await runGitMutation(
+      "stage",
+      (ctx, location) => ctx.sdk.api.experimental.git.stage({ location, paths: [filePath] }),
+      {
+        successTitle: tr("File staged", "Arquivo preparado"),
+        errorTitle: tr("Failed to stage file", "Falha ao preparar arquivo"),
+        silentSuccess: true,
+      },
+    )
+    if (ok) setConfirmDiscardPath(undefined)
   }
 
   const handleStageAll = async (event: MouseEvent) => {
     event.stopPropagation()
-    if (porcelain().unstaged.length === 0) return
+    if (unstagedFiles().length === 0) return
 
-    await runGitMutation("stage", "git add -A", {
-      successTitle: tr("All changes staged", "Todas as alterações foram preparadas"),
-      errorTitle: tr("Failed to stage changes", "Falha ao preparar alterações"),
-    })
-    setConfirmDiscardPath(undefined)
+    const ok = await runGitMutation(
+      "stage",
+      (ctx, location) => ctx.sdk.api.experimental.git.stage({ location, all: true }),
+      {
+        successTitle: tr("All changes staged", "Todas as alterações foram preparadas"),
+        errorTitle: tr("Failed to stage changes", "Falha ao preparar alterações"),
+      },
+    )
+    if (ok) setConfirmDiscardPath(undefined)
   }
 
   const handleUnstageFile = async (event: MouseEvent, filePath: string) => {
     event.stopPropagation()
-    const dir = workbench.activeDirectory()
-    if (!dir || isBusy()) return
-
-    const dialect = await resolveDialect(dir)
-    const sep = doubleDashArg(dialect)
-    const quoted = quoteShellArg(filePath, dialect)
-
-    setBusyAction("unstage")
-    const firstTry = await workbench.runShellCommand(`git reset HEAD ${sep} ${quoted}`, {
-      cwd: dir,
-      timeout: 15_000,
-    })
-
-    // Unborn repositories (no commits yet) reject `git reset HEAD`; unstage from index via `git rm --cached`.
-    const finalResult =
-      !isShellSuccess(firstTry) && isUnbornHeadError(firstTry.output)
-        ? await workbench.runShellCommand(`git rm --cached --quiet ${sep} ${quoted}`, {
-            cwd: dir,
-            timeout: 15_000,
-          })
-        : firstTry
-
-    setBusyAction(undefined)
-
-    if (!isShellSuccess(finalResult)) {
-      showToast({
-        variant: "error",
-        title: tr("Failed to unstage file", "Falha ao despreparar arquivo"),
-        description: formatShellFailure(finalResult),
-      })
-      return
-    }
-
-    workbench.bumpGitRevision()
+    await runGitMutation(
+      "unstage",
+      (ctx, location) => ctx.sdk.api.experimental.git.unstage({ location, paths: [filePath] }),
+      {
+        successTitle: tr("File unstaged", "Arquivo despreparado"),
+        errorTitle: tr("Failed to unstage file", "Falha ao despreparar arquivo"),
+        silentSuccess: true,
+      },
+    )
   }
 
   const handleUnstageAll = async (event: MouseEvent) => {
     event.stopPropagation()
-    const dir = workbench.activeDirectory()
-    if (!dir || isBusy() || porcelain().staged.length === 0) return
+    if (stagedFiles().length === 0) return
 
-    setBusyAction("unstage")
-    const firstTry = await workbench.runShellCommand("git reset HEAD", {
-      cwd: dir,
-      timeout: 15_000,
-    })
-
-    const dialect = await resolveDialect(dir)
-    const sep = doubleDashArg(dialect)
-
-    const finalResult =
-      !isShellSuccess(firstTry) && isUnbornHeadError(firstTry.output)
-        ? await workbench.runShellCommand(`git rm -r --cached --quiet ${sep} .`, {
-            cwd: dir,
-            timeout: 15_000,
-          })
-        : firstTry
-
-    setBusyAction(undefined)
-
-    if (!isShellSuccess(finalResult)) {
-      showToast({
-        variant: "error",
-        title: tr("Failed to unstage changes", "Falha ao despreparar alterações"),
-        description: formatShellFailure(finalResult),
-      })
-      return
-    }
-
-    showToast({
-      variant: "success",
-      title: tr("All changes unstaged", "Todas as alterações foram despreparadas"),
-    })
-    workbench.bumpGitRevision()
+    await runGitMutation(
+      "unstage",
+      (ctx, location) => ctx.sdk.api.experimental.git.unstage({ location, all: true }),
+      {
+        successTitle: tr("All changes unstaged", "Todas as alterações foram despreparadas"),
+        errorTitle: tr("Failed to unstage changes", "Falha ao despreparar alterações"),
+      },
+    )
   }
 
-  const handleDiscardClick = async (event: MouseEvent, entry: GitFileChange) => {
+  const handleDiscardClick = async (event: MouseEvent, entry: GitFileEntry) => {
     event.stopPropagation()
-    const dir = workbench.activeDirectory()
-    if (!dir || isBusy()) return
+    if (isBusy()) return
 
     if (confirmDiscardPath() !== entry.path) {
       setConfirmDiscardPath(entry.path)
@@ -742,16 +653,16 @@ export function GitPanel() {
     }
 
     setConfirmDiscardPath(undefined)
-    const dialect = await resolveDialect(dir)
-    const sep = doubleDashArg(dialect)
-    const quoted = quoteShellArg(entry.path, dialect)
-    const command = entry.untracked ? `git clean -fd ${sep} ${quoted}` : `git checkout ${sep} ${quoted}`
-
-    await runGitMutation("discard", command, {
-      successTitle: tr("Change discarded", "Alteração descartada"),
-      successDescription: entry.path,
-      errorTitle: tr("Failed to discard change", "Falha ao descartar alteração"),
-    })
+    await runGitMutation(
+      "discard",
+      (ctx, location) =>
+        ctx.sdk.api.experimental.git.discard({ location, paths: [entry.path], untracked: entry.untracked }),
+      {
+        successTitle: tr("Change discarded", "Alteração descartada"),
+        successDescription: entry.path,
+        errorTitle: tr("Failed to discard change", "Falha ao descartar alteração"),
+      },
+    )
   }
 
   const handleOpenFile = (event: MouseEvent, filePath: string) => {
@@ -899,10 +810,9 @@ export function GitPanel() {
     workbench.bumpGitRevision()
   }
 
-  const renderChangeRow = (entry: GitFileChange) => {
+  const renderChangeRow = (entry: GitFileEntry) => {
     const name = getFilename(entry.path) || entry.path
     const parent = parentDirectory(entry.path)
-    const stats = () => diffStatsByFile().get(entry.path)
     const isDiscardArmed = () => !entry.staged && confirmDiscardPath() === entry.path
     const fullTitle = entry.originalPath ? `${entry.originalPath} -> ${entry.path}` : entry.path
 
@@ -933,14 +843,14 @@ export function GitPanel() {
           </Show>
         </div>
 
-        {/* Diff +/- counts enriched from vcs.status */}
-        <Show when={stats() && ((stats()?.additions ?? 0) > 0 || (stats()?.deletions ?? 0) > 0)}>
+        {/* Diff +/- counts enriched from GitManager */}
+        <Show when={(entry.additions ?? 0) > 0 || (entry.deletions ?? 0) > 0}>
           <div class="flex shrink-0 items-center gap-1 font-mono text-[10px] leading-none tabular-nums group-hover/row:hidden">
-            <Show when={(stats()?.additions ?? 0) > 0}>
-              <span class="text-v2-state-fg-success">+{stats()?.additions}</span>
+            <Show when={(entry.additions ?? 0) > 0}>
+              <span class="text-v2-state-fg-success">+{entry.additions}</span>
             </Show>
-            <Show when={(stats()?.deletions ?? 0) > 0}>
-              <span class="text-v2-state-fg-danger">-{stats()?.deletions}</span>
+            <Show when={(entry.deletions ?? 0) > 0}>
+              <span class="text-v2-state-fg-danger">-{entry.deletions}</span>
             </Show>
           </div>
         </Show>
@@ -1100,7 +1010,7 @@ export function GitPanel() {
         >
           <div class="flex min-h-0 flex-1 flex-col bg-v2-background-bg-base text-v2-text-text-base">
             {/* Branch header & sync controls */}
-            <div class="flex shrink-0 items-center justify-between gap-1.5 border-b border-v2-border-border-muted px-2 py-1.5">
+            <div class="flex shrink-0 items-center justify-between gap-1 border-b border-v2-border-border-muted px-2 py-1.5">
               <button
                 type="button"
                 aria-expanded={branchMenuOpen()}
@@ -1114,6 +1024,16 @@ export function GitPanel() {
               >
                 <GitBranchIcon size={13} class="shrink-0 text-v2-text-text-accent" />
                 <span class="min-w-0 flex-1 truncate">{currentBranch() || tr("Detached HEAD", "HEAD destacado")}</span>
+                <Show when={aheadCount() > 0 || behindCount() > 0}>
+                  <span class="flex shrink-0 items-center gap-0.5 font-mono text-[10px] tabular-nums text-v2-text-text-muted">
+                    <Show when={aheadCount() > 0}>
+                      <span class="text-v2-state-fg-success">↑{aheadCount()}</span>
+                    </Show>
+                    <Show when={behindCount() > 0}>
+                      <span class="text-v2-state-fg-warning">↓{behindCount()}</span>
+                    </Show>
+                  </span>
+                </Show>
                 <Icon
                   name="chevron-down"
                   size="small"
@@ -1123,6 +1043,20 @@ export function GitPanel() {
               </button>
 
               <div class="flex shrink-0 items-center gap-0.5">
+                <Tooltip placement="bottom" value="Git Fetch">
+                  <button
+                    type="button"
+                    disabled={isBusy()}
+                    aria-label={tr("Run Git Fetch", "Executar Git Fetch")}
+                    class="flex size-6 items-center justify-center rounded-[5px] text-v2-icon-icon-muted hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base disabled:opacity-45"
+                    onClick={() => void handleFetch()}
+                  >
+                    <Show when={busyAction() === "fetch"} fallback={<GitFetchIcon />}>
+                      <Loader width={12} height={12} />
+                    </Show>
+                  </button>
+                </Tooltip>
+
                 <Tooltip placement="bottom" value="Git Pull">
                   <button
                     type="button"
@@ -1165,6 +1099,17 @@ export function GitPanel() {
                     >
                       <Loader width={12} height={12} />
                     </Show>
+                  </button>
+                </Tooltip>
+
+                <Tooltip placement="bottom" value={tr("Open Full Git Manager (/git)", "Abrir Gerenciador Git (/git)")}>
+                  <button
+                    type="button"
+                    aria-label={tr("Open Full Git Manager", "Abrir Gerenciador Git Completo")}
+                    class="flex size-6 items-center justify-center rounded-[5px] text-v2-icon-icon-muted hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-accent"
+                    onClick={() => navigate("/git")}
+                  >
+                    <Icon name="open-file" size="small" class="size-3.5" />
                   </button>
                 </Tooltip>
               </div>
@@ -1274,7 +1219,7 @@ export function GitPanel() {
                 <Tooltip
                   placement="bottom"
                   value={
-                    porcelain().staged.length === 0
+                    stagedFiles().length === 0 && !amendCommit()
                       ? tr(
                           "Stage at least one file before committing",
                           "Prepare ao menos um arquivo antes de confirmar o commit",
@@ -1284,7 +1229,7 @@ export function GitPanel() {
                 >
                   <button
                     type="button"
-                    disabled={isBusy() || !commitMessage().trim() || porcelain().staged.length === 0}
+                    disabled={isBusy() || !commitMessage().trim() || (stagedFiles().length === 0 && !amendCommit())}
                     class="flex h-7 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[5px] bg-v2-background-bg-accent px-2.5 text-[11.5px] font-medium text-v2-text-text-inverse transition-opacity hover:opacity-90 disabled:opacity-45"
                     onClick={() => void handleCommit()}
                   >
@@ -1292,8 +1237,29 @@ export function GitPanel() {
                       <Loader width={12} height={12} />
                     </Show>
                     <span class="truncate">
-                      {porcelain().staged.length > 0 ? `Commit (${porcelain().staged.length})` : "Commit"}
+                      {amendCommit()
+                        ? tr("Amend", "Emendar")
+                        : stagedFiles().length > 0
+                          ? `Commit (${stagedFiles().length})`
+                          : "Commit"}
                     </span>
+                  </button>
+                </Tooltip>
+
+                <Tooltip placement="bottom" value={tr("Amend last commit", "Emendar último commit")}>
+                  <button
+                    type="button"
+                    disabled={isBusy()}
+                    aria-pressed={amendCommit()}
+                    class="flex h-7 shrink-0 items-center justify-center rounded-[5px] border px-2 text-[11px] font-medium transition-colors disabled:opacity-45"
+                    classList={{
+                      "border-v2-border-border-focus bg-v2-background-bg-layer-02 text-v2-text-text-accent": amendCommit(),
+                      "border-v2-border-border-base bg-v2-background-bg-layer-01 text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover":
+                        !amendCommit(),
+                    }}
+                    onClick={() => setAmendCommit((prev) => !prev)}
+                  >
+                    Amend
                   </button>
                 </Tooltip>
 
@@ -1311,10 +1277,20 @@ export function GitPanel() {
                     onClick={handleGenerateWithAI}
                   >
                     <SkillsSparkIcon size={13} class="text-v2-text-text-accent" />
-                    <span>{tr("Generate with AI", "Gerar com IA")}</span>
+                    <span>{tr("AI", "IA")}</span>
                   </button>
                 </Tooltip>
               </div>
+              <Show when={stashCount() > 0}>
+                <button
+                  type="button"
+                  class="mt-1.5 flex w-full items-center justify-between rounded-[4px] border border-v2-border-border-muted bg-v2-background-bg-layer-01 px-2 py-1 text-[10.5px] text-v2-text-text-muted transition-colors hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base"
+                  onClick={() => navigate("/git")}
+                >
+                  <span>{tr("Saved stashes", "Stashes salvos")}</span>
+                  <span class="font-mono font-semibold text-v2-text-text-accent">{stashCount()}</span>
+                </button>
+              </Show>
             </div>
 
             {/* Scrollable lists: Staged, Changes, Worktrees */}
@@ -1344,11 +1320,11 @@ export function GitPanel() {
                     />
                     <span class="truncate">{tr("Staged", "Preparadas (Staged)")}</span>
                     <span class="ms-1 rounded-full bg-v2-background-bg-layer-02 px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-v2-text-text-muted">
-                      {porcelain().staged.length}
+                      {stagedFiles().length}
                     </span>
                   </button>
 
-                  <Show when={porcelain().staged.length > 0}>
+                  <Show when={stagedFiles().length > 0}>
                     <Tooltip placement="left" value={tr("Unstage all changes", "Despreparar todas as alterações")}>
                       <button
                         type="button"
@@ -1365,14 +1341,14 @@ export function GitPanel() {
 
                 <Show when={stagedOpen()}>
                   <Show
-                    when={porcelain().staged.length > 0}
+                    when={stagedFiles().length > 0}
                     fallback={
                       <div class="px-6 py-1.5 text-[11px] text-v2-text-text-faint">
                         {tr("No staged changes.", "Nenhuma alteração preparada.")}
                       </div>
                     }
                   >
-                    <For each={porcelain().staged}>{(entry) => renderChangeRow(entry)}</For>
+                    <For each={stagedFiles()}>{(entry) => renderChangeRow(entry)}</For>
                   </Show>
                 </Show>
               </div>
@@ -1394,11 +1370,11 @@ export function GitPanel() {
                     />
                     <span class="truncate">{tr("Changes", "Alterações")}</span>
                     <span class="ms-1 rounded-full bg-v2-background-bg-layer-02 px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-v2-text-text-muted">
-                      {porcelain().unstaged.length}
+                      {unstagedFiles().length}
                     </span>
                   </button>
 
-                  <Show when={porcelain().unstaged.length > 0}>
+                  <Show when={unstagedFiles().length > 0}>
                     <Tooltip placement="left" value={tr("Stage all changes", "Preparar todas as alterações")}>
                       <button
                         type="button"
@@ -1415,7 +1391,7 @@ export function GitPanel() {
 
                 <Show when={changesOpen()}>
                   <Show
-                    when={porcelain().unstaged.length > 0}
+                    when={unstagedFiles().length > 0}
                     fallback={
                       <div class="px-6 py-1.5 text-[11px] text-v2-text-text-faint">
                         {totalChanges() === 0
@@ -1424,7 +1400,7 @@ export function GitPanel() {
                       </div>
                     }
                   >
-                    <For each={porcelain().unstaged}>{(entry) => renderChangeRow(entry)}</For>
+                    <For each={unstagedFiles()}>{(entry) => renderChangeRow(entry)}</For>
                   </Show>
                 </Show>
               </div>
@@ -1770,70 +1746,11 @@ function changeToneClass(code: string) {
   return "text-v2-state-fg-info"
 }
 
-function isWindowsPath(directory: string) {
-  return /^[A-Za-z]:[/\\]/.test(directory) || directory.includes("\\")
-}
-
-function dialectFromShellPath(shellPath: string): ShellDialect {
-  const base = shellPath
-    .replaceAll("\\", "/")
-    .split("/")
-    .at(-1)
-    ?.toLowerCase()
-    .replace(/\.exe$/, "")
-
-  if (base === "pwsh" || base === "powershell") return "powershell"
-  if (base === "cmd") return "cmd"
-  return "posix"
-}
-
-function quoteShellArg(value: string, dialect: ShellDialect) {
-  const clean = value.replaceAll("\0", "")
-
-  if (dialect === "powershell") {
-    return `'${clean.replaceAll("'", "''")}'`
-  }
-
-  if (dialect === "cmd") {
-    const singleLine = clean.replaceAll("\r", " ").replaceAll("\n", " ")
-    return `"${singleLine.replaceAll('"', '\\"').replaceAll("%", "%%")}"`
-  }
-
-  return `'${clean.replaceAll("'", "'\\''")}'`
-}
-
-function doubleDashArg(dialect: ShellDialect) {
-  return dialect === "cmd" ? "--" : "'--'"
-}
-
-function buildSafeCommitCommand(message: string, dialect: ShellDialect) {
-  const normalized = message.replaceAll("\r\n", "\n").trim()
-
-  if (dialect === "cmd") {
-    const paragraphs = normalized
-      .split(/\n{2,}/)
-      .map((part) => part.trim())
-      .filter((part) => part.length > 0)
-
-    return `git commit ${paragraphs.map((part) => `-m ${quoteShellArg(part, dialect)}`).join(" ")}`
-  }
-
-  return `git commit -m ${quoteShellArg(normalized, dialect)}`
-}
-
 function isValidBranchName(name: string) {
   if (!name || name.startsWith("-") || name.startsWith("/") || name.endsWith("/") || name.endsWith(".")) return false
   if (name.endsWith(".lock") || name.includes("..") || name.includes("@{") || name.includes("//")) return false
   if (/[\s~^:?*[\]\\]/.test(name)) return false
   return !/[\u0000-\u001f\u007f]/.test(name)
-}
-
-function isShellSuccess(result: ShellRunResult) {
-  return !result.error && result.exit === 0
-}
-
-function isUnbornHeadError(output: string) {
-  return /ambiguous argument 'HEAD'|unknown revision|bad revision 'HEAD'|unborn/i.test(output)
 }
 
 function firstNonEmptyLine(text: string) {
@@ -1848,6 +1765,20 @@ function firstNonEmptyLine(text: string) {
 
 function errorMessage(err: unknown) {
   return err instanceof Error ? err.message : String(err)
+}
+
+function GitFetchIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path
+        d="M8 2.5v8.25M5 8l3 3 3-3M3.5 3.5h9"
+        stroke="currentColor"
+        stroke-width="1.35"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  )
 }
 
 function GitPullIcon() {
