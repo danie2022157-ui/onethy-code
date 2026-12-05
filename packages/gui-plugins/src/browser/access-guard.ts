@@ -30,34 +30,6 @@ const StoredAccess = Schema.Struct({
 
 export type StoredAccess = typeof StoredAccess.Type
 
-const READ_ONLY_ACTIONS = new Set<Browser.Method>([
-  "tabs.list",
-  "tabs.focus",
-  "frames",
-  "snapshot",
-  "find",
-  "screenshot",
-  "pdf",
-  "console",
-  "network.list",
-  "network.get",
-  "storage.get",
-  "files.list",
-  "files.get",
-  "trace.start",
-  "trace.stop",
-  "trace.analyze",
-  "cpu.start",
-  "cpu.stop",
-  "cpu.analyze",
-  "heap.snapshot",
-  "heap.summary",
-  "heap.query",
-  "heap.object",
-  "heap.compare",
-  "lighthouse",
-])
-
 /** True when `url` points to a local development origin, blank page, or workspace file. */
 export function isLocalOrigin(rawUrl: string): boolean {
   if (!rawUrl || rawUrl === "about:blank") return true
@@ -78,7 +50,34 @@ export function originOf(rawUrl: string): string | undefined {
 
 /** True when a browser tool operation modifies DOM state, navigates, executes JS, or alters storage/network. */
 export function isMutatingAction(action: Browser.Action): boolean {
-  return !READ_ONLY_ACTIONS.has(action.type)
+  const readOnly: Browser.Method[] = [
+    "tabs.list",
+    "tabs.focus",
+    "frames",
+    "snapshot",
+    "find",
+    "screenshot",
+    "pdf",
+    "console",
+    "network.list",
+    "network.get",
+    "storage.get",
+    "files.list",
+    "files.get",
+    "trace.start",
+    "trace.stop",
+    "trace.analyze",
+    "cpu.start",
+    "cpu.stop",
+    "cpu.analyze",
+    "heap.snapshot",
+    "heap.summary",
+    "heap.query",
+    "heap.object",
+    "heap.compare",
+    "lighthouse",
+  ]
+  return !readOnly.includes(action.type)
 }
 
 /** Detect URLs/titles representing interactive logins, CAPTCHAs, or payment gates requiring human handoff. */
