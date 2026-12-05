@@ -18,6 +18,7 @@ import { FileDiff } from "@opencode/schema/file-diff"
 import { FileSystem } from "@opencode/schema/filesystem"
 import { Form } from "@opencode/schema/form"
 import { Generate } from "@opencode/schema/generate"
+import { Git } from "@opencode/schema/git"
 import { Instruction } from "@opencode/schema/instruction"
 import { InstructionEntry } from "@opencode/schema/instruction-entry"
 import { Integration } from "@opencode/schema/integration"
@@ -76,6 +77,7 @@ const effectTypeReferences = [
   ...namespaceTypes("FileSystem", "@opencode/schema/filesystem", FileSystem),
   ...namespaceTypes("Form", "@opencode/schema/form", Form),
   ...namespaceTypes("Generate", "@opencode/schema/generate", Generate),
+  ...namespaceTypes("Git", "@opencode/schema/git", Git),
   ...namespaceTypes("Instruction", "@opencode/schema/instruction", Instruction),
   ...namespaceTypes("InstructionEntry", "@opencode/schema/instruction-entry", InstructionEntry),
   ...namespaceTypes("Integration", "@opencode/schema/integration", Integration),

@@ -339,6 +339,50 @@ export type ScheduleOutcome = "fired" | "late" | "checked" | "expired" | "skippe
 
 export type ReferenceGitSource = { type: "git"; repository: string; branch?: string }
 
+export type GitFileCode = "M" | "A" | "D" | "R" | "C" | "U" | "!"
+
+export type GitFileDiff = {
+  file: string
+  staged: boolean
+  patch: string
+  additions: number
+  deletions: number
+  binary: boolean
+  truncated: boolean
+}
+
+export type GitCommitEntry = {
+  hash: string
+  shortHash: string
+  parents: Array<string>
+  authorName: string
+  authorEmail: string
+  date: number | "Infinity" | "-Infinity" | "NaN"
+  subject: string
+  body?: string
+  refs: Array<string>
+}
+
+export type GitCommitFileStat = { path: string; status: string; additions: number; deletions: number }
+
+export type GitBranchInfo = {
+  name: string
+  current: boolean
+  remote: boolean
+  upstream?: string
+  ahead: number
+  behind: number
+  lastCommitHash?: string
+  lastCommitSubject?: string
+  lastCommitDate?: number | "Infinity" | "-Infinity" | "NaN"
+}
+
+export type GitStashEntry = { index: number; ref: string; branch: string; message: string; date: number }
+
+export type GitRemoteInfo = { name: string; fetchUrl: string; pushUrl: string }
+
+export type GitActionResult = { ok: true; summary?: string; output?: string; commitHash?: string }
+
 export type VcsBranch = { current?: string; default?: string }
 
 export type VcsBase = { name: string; ref: string; source: "reflog" | "default" }
@@ -929,6 +973,26 @@ export type ScheduleWhenEvery = { type: "every"; every: ScheduleDuration; tz?: s
 export type ScheduleCondition = ScheduleConditionShell
 
 export type ScheduleAction = ScheduleActionPrompt
+
+export type GitFileEntry = {
+  path: string
+  originalPath?: string
+  indexStatus: string
+  worktreeStatus: string
+  code: GitFileCode
+  staged: boolean
+  untracked: boolean
+  conflicted: boolean
+  additions: number
+  deletions: number
+}
+
+export type GitCommitDetail = {
+  commit: GitCommitEntry
+  files: Array<GitCommitFileStat>
+  patch: string
+  truncated: boolean
+}
 
 export type VcsInfo = { provider?: string; branch: VcsBranch }
 
@@ -2166,6 +2230,23 @@ export type FormReplied = {
 }
 
 export type ScheduleWhen = ScheduleWhenIn | ScheduleWhenAt | ScheduleWhenEvery | ScheduleWhenCron
+
+export type GitSummary = {
+  isRepo: boolean
+  root?: string
+  branch?: string
+  detached: boolean
+  unborn: boolean
+  upstream?: string
+  ahead: number
+  behind: number
+  merging: boolean
+  rebasing: boolean
+  staged: Array<GitFileEntry>
+  unstaged: Array<GitFileEntry>
+  conflicted: Array<GitFileEntry>
+  stashCount: number
+}
 
 export type SessionInboxMove = {
   id: SessionMessageID
@@ -4576,6 +4657,198 @@ export type WorktreeRefreshInput = { readonly projectID: string }
 
 export type WorktreeRefreshOutput = void
 
+export type ExperimentalGitSummaryInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalGitSummaryOutput = { location: LocationPublicRef; data: GitSummary }
+
+export type ExperimentalGitDiffInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly path: string
+  readonly staged?: "true" | "false" | undefined
+  readonly context?: number | undefined
+}
+
+export type ExperimentalGitDiffOutput = { location: LocationPublicRef; data: GitFileDiff }
+
+export type ExperimentalGitLogInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly limit?: number | undefined
+  readonly skip?: number | undefined
+  readonly branch?: string | undefined
+  readonly search?: string | undefined
+  readonly path?: string | undefined
+}
+
+export type ExperimentalGitLogOutput = { location: LocationPublicRef; data: Array<GitCommitEntry> }
+
+export type ExperimentalGitCommitGetInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly hash: string
+}
+
+export type ExperimentalGitCommitGetOutput = { location: LocationPublicRef; data: GitCommitDetail }
+
+export type ExperimentalGitBranchesInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalGitBranchesOutput = { location: LocationPublicRef; data: Array<GitBranchInfo> }
+
+export type ExperimentalGitStashesInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalGitStashesOutput = { location: LocationPublicRef; data: Array<GitStashEntry> }
+
+export type ExperimentalGitRemotesInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalGitRemotesOutput = { location: LocationPublicRef; data: Array<GitRemoteInfo> }
+
+export type ExperimentalGitStageInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly paths?: ReadonlyArray<string> | undefined
+  readonly all?: boolean | undefined
+}
+
+export type ExperimentalGitStageOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitUnstageInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly paths?: ReadonlyArray<string> | undefined
+  readonly all?: boolean | undefined
+}
+
+export type ExperimentalGitUnstageOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitDiscardInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly paths: ReadonlyArray<string>
+  readonly untracked?: boolean | undefined
+}
+
+export type ExperimentalGitDiscardOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitCommitCreateInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly message: string
+  readonly amend?: boolean | undefined
+}
+
+export type ExperimentalGitCommitCreateOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitCommitUndoInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalGitCommitUndoOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitFetchInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly remote?: string | undefined
+  readonly prune?: boolean | undefined
+}
+
+export type ExperimentalGitFetchOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitPullInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly remote?: string | undefined
+  readonly branch?: string | undefined
+  readonly rebase?: boolean | undefined
+}
+
+export type ExperimentalGitPullOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitPushInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly remote?: string | undefined
+  readonly branch?: string | undefined
+  readonly setUpstream?: boolean | undefined
+}
+
+export type ExperimentalGitPushOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitBranchCheckoutInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly name: string
+  readonly create?: boolean | undefined
+  readonly startPoint?: string | undefined
+}
+
+export type ExperimentalGitBranchCheckoutOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitBranchDeleteInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly name: string
+  readonly force?: boolean | undefined
+}
+
+export type ExperimentalGitBranchDeleteOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitBranchRenameInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly oldName: string
+  readonly newName: string
+}
+
+export type ExperimentalGitBranchRenameOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitBranchMergeInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly source: string
+  readonly noFf?: boolean | undefined
+}
+
+export type ExperimentalGitBranchMergeOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitStashSaveInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly message?: string | undefined
+  readonly includeUntracked?: boolean | undefined
+}
+
+export type ExperimentalGitStashSaveOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitStashApplyInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly index: number
+}
+
+export type ExperimentalGitStashApplyOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitStashPopInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly index: number
+}
+
+export type ExperimentalGitStashPopOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitStashDropInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly index: number
+}
+
+export type ExperimentalGitStashDropOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitRemoteAddInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly name: string
+  readonly url: string
+}
+
+export type ExperimentalGitRemoteAddOutput = { location: LocationPublicRef; data: GitActionResult }
+
+export type ExperimentalGitRemoteRemoveInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly name: string
+}
+
+export type ExperimentalGitRemoteRemoveOutput = { location: LocationPublicRef; data: GitActionResult }
+
 export type VcsInitInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined
   readonly provider?: string | undefined
@@ -4911,6 +5184,156 @@ export type FileUnwatchInput = ExperimentalFileUnwatchInput
 
 /** @deprecated Use `ExperimentalFileUnwatchOutput`. Removed in the next minor. */
 export type FileUnwatchOutput = ExperimentalFileUnwatchOutput
+
+/** @deprecated Use `ExperimentalGitSummaryInput`. Removed in the next minor. */
+export type GitSummaryInput = ExperimentalGitSummaryInput
+
+/** @deprecated Use `ExperimentalGitSummaryOutput`. Removed in the next minor. */
+export type GitSummaryOutput = ExperimentalGitSummaryOutput
+
+/** @deprecated Use `ExperimentalGitDiffInput`. Removed in the next minor. */
+export type GitDiffInput = ExperimentalGitDiffInput
+
+/** @deprecated Use `ExperimentalGitDiffOutput`. Removed in the next minor. */
+export type GitDiffOutput = ExperimentalGitDiffOutput
+
+/** @deprecated Use `ExperimentalGitLogInput`. Removed in the next minor. */
+export type GitLogInput = ExperimentalGitLogInput
+
+/** @deprecated Use `ExperimentalGitLogOutput`. Removed in the next minor. */
+export type GitLogOutput = ExperimentalGitLogOutput
+
+/** @deprecated Use `ExperimentalGitCommitGetInput`. Removed in the next minor. */
+export type GitCommitGetInput = ExperimentalGitCommitGetInput
+
+/** @deprecated Use `ExperimentalGitCommitGetOutput`. Removed in the next minor. */
+export type GitCommitGetOutput = ExperimentalGitCommitGetOutput
+
+/** @deprecated Use `ExperimentalGitBranchesInput`. Removed in the next minor. */
+export type GitBranchesInput = ExperimentalGitBranchesInput
+
+/** @deprecated Use `ExperimentalGitBranchesOutput`. Removed in the next minor. */
+export type GitBranchesOutput = ExperimentalGitBranchesOutput
+
+/** @deprecated Use `ExperimentalGitStashesInput`. Removed in the next minor. */
+export type GitStashesInput = ExperimentalGitStashesInput
+
+/** @deprecated Use `ExperimentalGitStashesOutput`. Removed in the next minor. */
+export type GitStashesOutput = ExperimentalGitStashesOutput
+
+/** @deprecated Use `ExperimentalGitRemotesInput`. Removed in the next minor. */
+export type GitRemotesInput = ExperimentalGitRemotesInput
+
+/** @deprecated Use `ExperimentalGitRemotesOutput`. Removed in the next minor. */
+export type GitRemotesOutput = ExperimentalGitRemotesOutput
+
+/** @deprecated Use `ExperimentalGitStageInput`. Removed in the next minor. */
+export type GitStageInput = ExperimentalGitStageInput
+
+/** @deprecated Use `ExperimentalGitStageOutput`. Removed in the next minor. */
+export type GitStageOutput = ExperimentalGitStageOutput
+
+/** @deprecated Use `ExperimentalGitUnstageInput`. Removed in the next minor. */
+export type GitUnstageInput = ExperimentalGitUnstageInput
+
+/** @deprecated Use `ExperimentalGitUnstageOutput`. Removed in the next minor. */
+export type GitUnstageOutput = ExperimentalGitUnstageOutput
+
+/** @deprecated Use `ExperimentalGitDiscardInput`. Removed in the next minor. */
+export type GitDiscardInput = ExperimentalGitDiscardInput
+
+/** @deprecated Use `ExperimentalGitDiscardOutput`. Removed in the next minor. */
+export type GitDiscardOutput = ExperimentalGitDiscardOutput
+
+/** @deprecated Use `ExperimentalGitCommitCreateInput`. Removed in the next minor. */
+export type GitCommitCreateInput = ExperimentalGitCommitCreateInput
+
+/** @deprecated Use `ExperimentalGitCommitCreateOutput`. Removed in the next minor. */
+export type GitCommitCreateOutput = ExperimentalGitCommitCreateOutput
+
+/** @deprecated Use `ExperimentalGitCommitUndoInput`. Removed in the next minor. */
+export type GitCommitUndoInput = ExperimentalGitCommitUndoInput
+
+/** @deprecated Use `ExperimentalGitCommitUndoOutput`. Removed in the next minor. */
+export type GitCommitUndoOutput = ExperimentalGitCommitUndoOutput
+
+/** @deprecated Use `ExperimentalGitFetchInput`. Removed in the next minor. */
+export type GitFetchInput = ExperimentalGitFetchInput
+
+/** @deprecated Use `ExperimentalGitFetchOutput`. Removed in the next minor. */
+export type GitFetchOutput = ExperimentalGitFetchOutput
+
+/** @deprecated Use `ExperimentalGitPullInput`. Removed in the next minor. */
+export type GitPullInput = ExperimentalGitPullInput
+
+/** @deprecated Use `ExperimentalGitPullOutput`. Removed in the next minor. */
+export type GitPullOutput = ExperimentalGitPullOutput
+
+/** @deprecated Use `ExperimentalGitPushInput`. Removed in the next minor. */
+export type GitPushInput = ExperimentalGitPushInput
+
+/** @deprecated Use `ExperimentalGitPushOutput`. Removed in the next minor. */
+export type GitPushOutput = ExperimentalGitPushOutput
+
+/** @deprecated Use `ExperimentalGitBranchCheckoutInput`. Removed in the next minor. */
+export type GitBranchCheckoutInput = ExperimentalGitBranchCheckoutInput
+
+/** @deprecated Use `ExperimentalGitBranchCheckoutOutput`. Removed in the next minor. */
+export type GitBranchCheckoutOutput = ExperimentalGitBranchCheckoutOutput
+
+/** @deprecated Use `ExperimentalGitBranchDeleteInput`. Removed in the next minor. */
+export type GitBranchDeleteInput = ExperimentalGitBranchDeleteInput
+
+/** @deprecated Use `ExperimentalGitBranchDeleteOutput`. Removed in the next minor. */
+export type GitBranchDeleteOutput = ExperimentalGitBranchDeleteOutput
+
+/** @deprecated Use `ExperimentalGitBranchRenameInput`. Removed in the next minor. */
+export type GitBranchRenameInput = ExperimentalGitBranchRenameInput
+
+/** @deprecated Use `ExperimentalGitBranchRenameOutput`. Removed in the next minor. */
+export type GitBranchRenameOutput = ExperimentalGitBranchRenameOutput
+
+/** @deprecated Use `ExperimentalGitBranchMergeInput`. Removed in the next minor. */
+export type GitBranchMergeInput = ExperimentalGitBranchMergeInput
+
+/** @deprecated Use `ExperimentalGitBranchMergeOutput`. Removed in the next minor. */
+export type GitBranchMergeOutput = ExperimentalGitBranchMergeOutput
+
+/** @deprecated Use `ExperimentalGitStashSaveInput`. Removed in the next minor. */
+export type GitStashSaveInput = ExperimentalGitStashSaveInput
+
+/** @deprecated Use `ExperimentalGitStashSaveOutput`. Removed in the next minor. */
+export type GitStashSaveOutput = ExperimentalGitStashSaveOutput
+
+/** @deprecated Use `ExperimentalGitStashApplyInput`. Removed in the next minor. */
+export type GitStashApplyInput = ExperimentalGitStashApplyInput
+
+/** @deprecated Use `ExperimentalGitStashApplyOutput`. Removed in the next minor. */
+export type GitStashApplyOutput = ExperimentalGitStashApplyOutput
+
+/** @deprecated Use `ExperimentalGitStashPopInput`. Removed in the next minor. */
+export type GitStashPopInput = ExperimentalGitStashPopInput
+
+/** @deprecated Use `ExperimentalGitStashPopOutput`. Removed in the next minor. */
+export type GitStashPopOutput = ExperimentalGitStashPopOutput
+
+/** @deprecated Use `ExperimentalGitStashDropInput`. Removed in the next minor. */
+export type GitStashDropInput = ExperimentalGitStashDropInput
+
+/** @deprecated Use `ExperimentalGitStashDropOutput`. Removed in the next minor. */
+export type GitStashDropOutput = ExperimentalGitStashDropOutput
+
+/** @deprecated Use `ExperimentalGitRemoteAddInput`. Removed in the next minor. */
+export type GitRemoteAddInput = ExperimentalGitRemoteAddInput
+
+/** @deprecated Use `ExperimentalGitRemoteAddOutput`. Removed in the next minor. */
+export type GitRemoteAddOutput = ExperimentalGitRemoteAddOutput
+
+/** @deprecated Use `ExperimentalGitRemoteRemoveInput`. Removed in the next minor. */
+export type GitRemoteRemoveInput = ExperimentalGitRemoteRemoveInput
+
+/** @deprecated Use `ExperimentalGitRemoteRemoveOutput`. Removed in the next minor. */
+export type GitRemoteRemoveOutput = ExperimentalGitRemoteRemoveOutput
 
 /** @deprecated Use `ExperimentalMigrationV1StatusOutput`. Removed in the next minor. */
 export type MigrationV1StatusOutput = ExperimentalMigrationV1StatusOutput

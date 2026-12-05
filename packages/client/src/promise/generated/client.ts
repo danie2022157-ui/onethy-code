@@ -279,6 +279,56 @@ import type {
   WorktreeRemoveOutput,
   WorktreeRefreshInput,
   WorktreeRefreshOutput,
+  ExperimentalGitSummaryInput,
+  ExperimentalGitSummaryOutput,
+  ExperimentalGitDiffInput,
+  ExperimentalGitDiffOutput,
+  ExperimentalGitLogInput,
+  ExperimentalGitLogOutput,
+  ExperimentalGitCommitGetInput,
+  ExperimentalGitCommitGetOutput,
+  ExperimentalGitBranchesInput,
+  ExperimentalGitBranchesOutput,
+  ExperimentalGitStashesInput,
+  ExperimentalGitStashesOutput,
+  ExperimentalGitRemotesInput,
+  ExperimentalGitRemotesOutput,
+  ExperimentalGitStageInput,
+  ExperimentalGitStageOutput,
+  ExperimentalGitUnstageInput,
+  ExperimentalGitUnstageOutput,
+  ExperimentalGitDiscardInput,
+  ExperimentalGitDiscardOutput,
+  ExperimentalGitCommitCreateInput,
+  ExperimentalGitCommitCreateOutput,
+  ExperimentalGitCommitUndoInput,
+  ExperimentalGitCommitUndoOutput,
+  ExperimentalGitFetchInput,
+  ExperimentalGitFetchOutput,
+  ExperimentalGitPullInput,
+  ExperimentalGitPullOutput,
+  ExperimentalGitPushInput,
+  ExperimentalGitPushOutput,
+  ExperimentalGitBranchCheckoutInput,
+  ExperimentalGitBranchCheckoutOutput,
+  ExperimentalGitBranchDeleteInput,
+  ExperimentalGitBranchDeleteOutput,
+  ExperimentalGitBranchRenameInput,
+  ExperimentalGitBranchRenameOutput,
+  ExperimentalGitBranchMergeInput,
+  ExperimentalGitBranchMergeOutput,
+  ExperimentalGitStashSaveInput,
+  ExperimentalGitStashSaveOutput,
+  ExperimentalGitStashApplyInput,
+  ExperimentalGitStashApplyOutput,
+  ExperimentalGitStashPopInput,
+  ExperimentalGitStashPopOutput,
+  ExperimentalGitStashDropInput,
+  ExperimentalGitStashDropOutput,
+  ExperimentalGitRemoteAddInput,
+  ExperimentalGitRemoteAddOutput,
+  ExperimentalGitRemoteRemoveInput,
+  ExperimentalGitRemoteRemoveOutput,
   VcsInitInput,
   VcsInitOutput,
   VcsGetInput,
@@ -1602,6 +1652,345 @@ export function make(options: ClientOptions) {
             requestOptions,
           ),
       },
+      git: {
+        summary: (input?: ExperimentalGitSummaryInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalGitSummaryOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/git/summary`,
+              query: { location: input?.["location"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        diff: (input: ExperimentalGitDiffInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalGitDiffOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/git/diff`,
+              query: {
+                location: input["location"],
+                path: input["path"],
+                staged: input["staged"],
+                context: input["context"],
+              },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        log: (input?: ExperimentalGitLogInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalGitLogOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/git/log`,
+              query: {
+                location: input?.["location"],
+                limit: input?.["limit"],
+                skip: input?.["skip"],
+                branch: input?.["branch"],
+                search: input?.["search"],
+                path: input?.["path"],
+              },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        commit: {
+          get: (input: ExperimentalGitCommitGetInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalGitCommitGetOutput>(
+              {
+                method: "GET",
+                path: `/api/experimental/git/commit`,
+                query: { location: input["location"], hash: input["hash"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404, 409, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+          create: (input: ExperimentalGitCommitCreateInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalGitCommitCreateOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/git/commit`,
+                query: { location: input["location"] },
+                body: { message: input["message"], amend: input["amend"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404, 409, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+          undo: (input?: ExperimentalGitCommitUndoInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalGitCommitUndoOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/git/commit/undo`,
+                query: { location: input?.["location"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404, 409, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+        },
+        branches: (input?: ExperimentalGitBranchesInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalGitBranchesOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/git/branches`,
+              query: { location: input?.["location"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        stashes: (input?: ExperimentalGitStashesInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalGitStashesOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/git/stashes`,
+              query: { location: input?.["location"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        remotes: (input?: ExperimentalGitRemotesInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalGitRemotesOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/git/remotes`,
+              query: { location: input?.["location"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        stage: (input?: ExperimentalGitStageInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalGitStageOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/git/stage`,
+              query: { location: input?.["location"] },
+              body: { paths: input?.["paths"], all: input?.["all"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        unstage: (input?: ExperimentalGitUnstageInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalGitUnstageOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/git/unstage`,
+              query: { location: input?.["location"] },
+              body: { paths: input?.["paths"], all: input?.["all"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        discard: (input: ExperimentalGitDiscardInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalGitDiscardOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/git/discard`,
+              query: { location: input["location"] },
+              body: { paths: input["paths"], untracked: input["untracked"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        fetch: (input?: ExperimentalGitFetchInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalGitFetchOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/git/fetch`,
+              query: { location: input?.["location"] },
+              body: { remote: input?.["remote"], prune: input?.["prune"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        pull: (input?: ExperimentalGitPullInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalGitPullOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/git/pull`,
+              query: { location: input?.["location"] },
+              body: { remote: input?.["remote"], branch: input?.["branch"], rebase: input?.["rebase"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        push: (input?: ExperimentalGitPushInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalGitPushOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/git/push`,
+              query: { location: input?.["location"] },
+              body: { remote: input?.["remote"], branch: input?.["branch"], setUpstream: input?.["setUpstream"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        branch: {
+          checkout: (input: ExperimentalGitBranchCheckoutInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalGitBranchCheckoutOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/git/branch/checkout`,
+                query: { location: input["location"] },
+                body: { name: input["name"], create: input["create"], startPoint: input["startPoint"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404, 409, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+          delete: (input: ExperimentalGitBranchDeleteInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalGitBranchDeleteOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/git/branch/delete`,
+                query: { location: input["location"] },
+                body: { name: input["name"], force: input["force"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404, 409, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+          rename: (input: ExperimentalGitBranchRenameInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalGitBranchRenameOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/git/branch/rename`,
+                query: { location: input["location"] },
+                body: { oldName: input["oldName"], newName: input["newName"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404, 409, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+          merge: (input: ExperimentalGitBranchMergeInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalGitBranchMergeOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/git/branch/merge`,
+                query: { location: input["location"] },
+                body: { source: input["source"], noFf: input["noFf"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404, 409, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+        },
+        stash: {
+          save: (input?: ExperimentalGitStashSaveInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalGitStashSaveOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/git/stash/save`,
+                query: { location: input?.["location"] },
+                body: { message: input?.["message"], includeUntracked: input?.["includeUntracked"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404, 409, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+          apply: (input: ExperimentalGitStashApplyInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalGitStashApplyOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/git/stash/apply`,
+                query: { location: input["location"] },
+                body: { index: input["index"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404, 409, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+          pop: (input: ExperimentalGitStashPopInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalGitStashPopOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/git/stash/pop`,
+                query: { location: input["location"] },
+                body: { index: input["index"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404, 409, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+          drop: (input: ExperimentalGitStashDropInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalGitStashDropOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/git/stash/drop`,
+                query: { location: input["location"] },
+                body: { index: input["index"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404, 409, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+        },
+        remote: {
+          add: (input: ExperimentalGitRemoteAddInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalGitRemoteAddOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/git/remote/add`,
+                query: { location: input["location"] },
+                body: { name: input["name"], url: input["url"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404, 409, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+          remove: (input: ExperimentalGitRemoteRemoveInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalGitRemoteRemoveOutput>(
+              {
+                method: "POST",
+                path: `/api/experimental/git/remote/remove`,
+                query: { location: input["location"] },
+                body: { name: input["name"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 404, 409, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+        },
+      },
       migration: {
         v1: {
           status: (requestOptions?: RequestOptions) =>
@@ -2673,6 +3062,71 @@ export function make(options: ClientOptions) {
       watch: client.experimental.file.watch,
       /** @deprecated Use `client.experimental.file.unwatch`. Removed in the next minor. */
       unwatch: client.experimental.file.unwatch,
+    },
+    /** @deprecated Use `client.experimental.git`. Removed in the next minor. */
+    git: {
+      /** @deprecated Use `client.experimental.git.summary`. Removed in the next minor. */
+      summary: client.experimental.git.summary,
+      /** @deprecated Use `client.experimental.git.diff`. Removed in the next minor. */
+      diff: client.experimental.git.diff,
+      /** @deprecated Use `client.experimental.git.log`. Removed in the next minor. */
+      log: client.experimental.git.log,
+      /** @deprecated Use `client.experimental.git.commit`. Removed in the next minor. */
+      commit: {
+        /** @deprecated Use `client.experimental.git.commit.get`. Removed in the next minor. */
+        get: client.experimental.git.commit.get,
+        /** @deprecated Use `client.experimental.git.commit.create`. Removed in the next minor. */
+        create: client.experimental.git.commit.create,
+        /** @deprecated Use `client.experimental.git.commit.undo`. Removed in the next minor. */
+        undo: client.experimental.git.commit.undo,
+      },
+      /** @deprecated Use `client.experimental.git.branches`. Removed in the next minor. */
+      branches: client.experimental.git.branches,
+      /** @deprecated Use `client.experimental.git.stashes`. Removed in the next minor. */
+      stashes: client.experimental.git.stashes,
+      /** @deprecated Use `client.experimental.git.remotes`. Removed in the next minor. */
+      remotes: client.experimental.git.remotes,
+      /** @deprecated Use `client.experimental.git.stage`. Removed in the next minor. */
+      stage: client.experimental.git.stage,
+      /** @deprecated Use `client.experimental.git.unstage`. Removed in the next minor. */
+      unstage: client.experimental.git.unstage,
+      /** @deprecated Use `client.experimental.git.discard`. Removed in the next minor. */
+      discard: client.experimental.git.discard,
+      /** @deprecated Use `client.experimental.git.fetch`. Removed in the next minor. */
+      fetch: client.experimental.git.fetch,
+      /** @deprecated Use `client.experimental.git.pull`. Removed in the next minor. */
+      pull: client.experimental.git.pull,
+      /** @deprecated Use `client.experimental.git.push`. Removed in the next minor. */
+      push: client.experimental.git.push,
+      /** @deprecated Use `client.experimental.git.branch`. Removed in the next minor. */
+      branch: {
+        /** @deprecated Use `client.experimental.git.branch.checkout`. Removed in the next minor. */
+        checkout: client.experimental.git.branch.checkout,
+        /** @deprecated Use `client.experimental.git.branch.delete`. Removed in the next minor. */
+        delete: client.experimental.git.branch.delete,
+        /** @deprecated Use `client.experimental.git.branch.rename`. Removed in the next minor. */
+        rename: client.experimental.git.branch.rename,
+        /** @deprecated Use `client.experimental.git.branch.merge`. Removed in the next minor. */
+        merge: client.experimental.git.branch.merge,
+      },
+      /** @deprecated Use `client.experimental.git.stash`. Removed in the next minor. */
+      stash: {
+        /** @deprecated Use `client.experimental.git.stash.save`. Removed in the next minor. */
+        save: client.experimental.git.stash.save,
+        /** @deprecated Use `client.experimental.git.stash.apply`. Removed in the next minor. */
+        apply: client.experimental.git.stash.apply,
+        /** @deprecated Use `client.experimental.git.stash.pop`. Removed in the next minor. */
+        pop: client.experimental.git.stash.pop,
+        /** @deprecated Use `client.experimental.git.stash.drop`. Removed in the next minor. */
+        drop: client.experimental.git.stash.drop,
+      },
+      /** @deprecated Use `client.experimental.git.remote`. Removed in the next minor. */
+      remote: {
+        /** @deprecated Use `client.experimental.git.remote.add`. Removed in the next minor. */
+        add: client.experimental.git.remote.add,
+        /** @deprecated Use `client.experimental.git.remote.remove`. Removed in the next minor. */
+        remove: client.experimental.git.remote.remove,
+      },
     },
     /** @deprecated Use `client.experimental.migration`. Removed in the next minor. */
     migration: {

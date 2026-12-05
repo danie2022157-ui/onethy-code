@@ -64,6 +64,7 @@ export const groupNames = {
   "server.reference": "reference",
   "server.project": "project",
   "server.worktree": "worktree",
+  "server.git": "git",
   "server.vcs": "vcs",
   "server.config": "config",
 } as const

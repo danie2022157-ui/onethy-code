@@ -53,6 +53,7 @@ import { McpTool } from "./tool/mcp.js"
 import { ReadToolFileSystem } from "./tool/read-filesystem.js"
 import { Tool } from "./tool.js"
 import { ToolOutput } from "./tool-output.js"
+import { GitManager } from "./git-manager.js"
 import { Vcs } from "./vcs.js"
 
 export * as Instance from "./instance.js"
@@ -110,6 +111,7 @@ const nodes = [
   SessionContext.node,
   Snapshot.node,
   SessionRunnerLLM.node,
+  GitManager.node,
   Vcs.node,
   // Start repository watches only after boot-critical filesystem and Git work.
   LocationWatcher.node,

@@ -10,6 +10,7 @@ import { FileSystem } from "@opencode/core/filesystem"
 import { FileSystemSearch } from "@opencode/core/filesystem/search"
 import { Pty } from "@opencode/core/pty"
 import { Snapshot } from "@opencode/core/snapshot"
+import { GitManager } from "@opencode/core/git-manager"
 import { Vcs } from "@opencode/core/vcs"
 import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
 import type { LayerNode } from "@opencode/util/effect/layer-node"
@@ -78,6 +79,7 @@ export function replacements(options: Options): LayerNode.Replacements {
     Database.node.replace(Database.configuredClient(sqliteLayer({ storage: options.storage }))),
     CrossSpawnSpawner.node.replace(EnvironmentUnavailable.layer),
     Snapshot.node.replace(Snapshot.noopLayer),
+    GitManager.node.replace(gitManagerLayer),
     Vcs.node.replace(vcsLayer),
     FileSystem.node.replace(fileSystemLayer),
     FileSystemSearch.node.replace(fileSystemSearchLayer),
@@ -89,6 +91,53 @@ export function replacements(options: Options): LayerNode.Replacements {
 }
 
 const unavailable = (what: string) => Effect.die(new Error(`${what} is unavailable in the workerd profile`))
+
+const unavailableGit = () =>
+  Effect.fail(new GitManager.OperationError({ kind: "failed", message: "Git manager is unavailable in workerd" }))
+
+const gitManagerLayer = Layer.succeed(
+  GitManager.Service,
+  GitManager.Service.of({
+    summary: () =>
+      Effect.succeed({
+        isRepo: false,
+        detached: false,
+        unborn: false,
+        ahead: 0,
+        behind: 0,
+        merging: false,
+        rebasing: false,
+        staged: [],
+        unstaged: [],
+        conflicted: [],
+        stashCount: 0,
+      }),
+    fileDiff: () => unavailableGit(),
+    log: () => Effect.succeed([]),
+    commitDetail: () => unavailableGit(),
+    branches: () => Effect.succeed([]),
+    stashes: () => Effect.succeed([]),
+    remotes: () => Effect.succeed([]),
+    stage: () => unavailableGit(),
+    unstage: () => unavailableGit(),
+    discard: () => unavailableGit(),
+    commit: () => unavailableGit(),
+    undoLastCommit: () => unavailableGit(),
+    fetch: () => unavailableGit(),
+    pull: () => unavailableGit(),
+    push: () => unavailableGit(),
+    checkoutBranch: () => unavailableGit(),
+    deleteBranch: () => unavailableGit(),
+    renameBranch: () => unavailableGit(),
+    mergeBranch: () => unavailableGit(),
+    stashSave: () => unavailableGit(),
+    stashApply: () => unavailableGit(),
+    stashPop: () => unavailableGit(),
+    stashDrop: () => unavailableGit(),
+    remoteAdd: () => unavailableGit(),
+    remoteRemove: () => unavailableGit(),
+  }),
+)
 
 // Vcs degrades to empty results, matching its behavior for locations without a
 // supported VCS, so read-only clients never need to special-case this runtime.

@@ -279,6 +279,56 @@ import type {
   WorktreeRemoveOutput,
   WorktreeRefreshInput,
   WorktreeRefreshOutput,
+  ExperimentalGitSummaryInput,
+  ExperimentalGitSummaryOutput,
+  ExperimentalGitDiffInput,
+  ExperimentalGitDiffOutput,
+  ExperimentalGitLogInput,
+  ExperimentalGitLogOutput,
+  ExperimentalGitCommitGetInput,
+  ExperimentalGitCommitGetOutput,
+  ExperimentalGitBranchesInput,
+  ExperimentalGitBranchesOutput,
+  ExperimentalGitStashesInput,
+  ExperimentalGitStashesOutput,
+  ExperimentalGitRemotesInput,
+  ExperimentalGitRemotesOutput,
+  ExperimentalGitStageInput,
+  ExperimentalGitStageOutput,
+  ExperimentalGitUnstageInput,
+  ExperimentalGitUnstageOutput,
+  ExperimentalGitDiscardInput,
+  ExperimentalGitDiscardOutput,
+  ExperimentalGitCommitCreateInput,
+  ExperimentalGitCommitCreateOutput,
+  ExperimentalGitCommitUndoInput,
+  ExperimentalGitCommitUndoOutput,
+  ExperimentalGitFetchInput,
+  ExperimentalGitFetchOutput,
+  ExperimentalGitPullInput,
+  ExperimentalGitPullOutput,
+  ExperimentalGitPushInput,
+  ExperimentalGitPushOutput,
+  ExperimentalGitBranchCheckoutInput,
+  ExperimentalGitBranchCheckoutOutput,
+  ExperimentalGitBranchDeleteInput,
+  ExperimentalGitBranchDeleteOutput,
+  ExperimentalGitBranchRenameInput,
+  ExperimentalGitBranchRenameOutput,
+  ExperimentalGitBranchMergeInput,
+  ExperimentalGitBranchMergeOutput,
+  ExperimentalGitStashSaveInput,
+  ExperimentalGitStashSaveOutput,
+  ExperimentalGitStashApplyInput,
+  ExperimentalGitStashApplyOutput,
+  ExperimentalGitStashPopInput,
+  ExperimentalGitStashPopOutput,
+  ExperimentalGitStashDropInput,
+  ExperimentalGitStashDropOutput,
+  ExperimentalGitRemoteAddInput,
+  ExperimentalGitRemoteAddOutput,
+  ExperimentalGitRemoteRemoveInput,
+  ExperimentalGitRemoteRemoveOutput,
   VcsInitInput,
   VcsInitOutput,
   VcsGetInput,
@@ -1771,6 +1821,229 @@ const adaptGroupWorktree = (raw: RawClient["server.worktree"]) => ({
   refresh: EndpointWorktreeRefresh(raw),
 })
 
+const EndpointExperimentalGitSummary = (raw: RawClient["server.git"]) => (input?: ExperimentalGitSummaryInput) =>
+  preserveEffect<ExperimentalGitSummaryOutput>()(
+    raw["git.summary"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitDiff = (raw: RawClient["server.git"]) => (input: ExperimentalGitDiffInput) =>
+  preserveEffect<ExperimentalGitDiffOutput>()(
+    raw["git.diff"]({
+      query: { location: input["location"], path: input["path"], staged: input["staged"], context: input["context"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitLog = (raw: RawClient["server.git"]) => (input?: ExperimentalGitLogInput) =>
+  preserveEffect<ExperimentalGitLogOutput>()(
+    raw["git.log"]({
+      query: {
+        location: input?.["location"],
+        limit: input?.["limit"],
+        skip: input?.["skip"],
+        branch: input?.["branch"],
+        search: input?.["search"],
+        path: input?.["path"],
+      },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitCommitGet = (raw: RawClient["server.git"]) => (input: ExperimentalGitCommitGetInput) =>
+  preserveEffect<ExperimentalGitCommitGetOutput>()(
+    raw["git.commit.get"]({ query: { location: input["location"], hash: input["hash"] } }).pipe(
+      Effect.mapError(mapClientError),
+    ),
+  )
+
+const EndpointExperimentalGitBranches = (raw: RawClient["server.git"]) => (input?: ExperimentalGitBranchesInput) =>
+  preserveEffect<ExperimentalGitBranchesOutput>()(
+    raw["git.branches"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitStashes = (raw: RawClient["server.git"]) => (input?: ExperimentalGitStashesInput) =>
+  preserveEffect<ExperimentalGitStashesOutput>()(
+    raw["git.stashes"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitRemotes = (raw: RawClient["server.git"]) => (input?: ExperimentalGitRemotesInput) =>
+  preserveEffect<ExperimentalGitRemotesOutput>()(
+    raw["git.remotes"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitStage = (raw: RawClient["server.git"]) => (input?: ExperimentalGitStageInput) =>
+  preserveEffect<ExperimentalGitStageOutput>()(
+    raw["git.stage"]({
+      query: { location: input?.["location"] },
+      payload: { paths: input?.["paths"], all: input?.["all"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitUnstage = (raw: RawClient["server.git"]) => (input?: ExperimentalGitUnstageInput) =>
+  preserveEffect<ExperimentalGitUnstageOutput>()(
+    raw["git.unstage"]({
+      query: { location: input?.["location"] },
+      payload: { paths: input?.["paths"], all: input?.["all"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitDiscard = (raw: RawClient["server.git"]) => (input: ExperimentalGitDiscardInput) =>
+  preserveEffect<ExperimentalGitDiscardOutput>()(
+    raw["git.discard"]({
+      query: { location: input["location"] },
+      payload: { paths: input["paths"], untracked: input["untracked"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitCommitCreate =
+  (raw: RawClient["server.git"]) => (input: ExperimentalGitCommitCreateInput) =>
+    preserveEffect<ExperimentalGitCommitCreateOutput>()(
+      raw["git.commit.create"]({
+        query: { location: input["location"] },
+        payload: { message: input["message"], amend: input["amend"] },
+      }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalGitCommitUndo = (raw: RawClient["server.git"]) => (input?: ExperimentalGitCommitUndoInput) =>
+  preserveEffect<ExperimentalGitCommitUndoOutput>()(
+    raw["git.commit.undo"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitFetch = (raw: RawClient["server.git"]) => (input?: ExperimentalGitFetchInput) =>
+  preserveEffect<ExperimentalGitFetchOutput>()(
+    raw["git.fetch"]({
+      query: { location: input?.["location"] },
+      payload: { remote: input?.["remote"], prune: input?.["prune"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitPull = (raw: RawClient["server.git"]) => (input?: ExperimentalGitPullInput) =>
+  preserveEffect<ExperimentalGitPullOutput>()(
+    raw["git.pull"]({
+      query: { location: input?.["location"] },
+      payload: { remote: input?.["remote"], branch: input?.["branch"], rebase: input?.["rebase"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitPush = (raw: RawClient["server.git"]) => (input?: ExperimentalGitPushInput) =>
+  preserveEffect<ExperimentalGitPushOutput>()(
+    raw["git.push"]({
+      query: { location: input?.["location"] },
+      payload: { remote: input?.["remote"], branch: input?.["branch"], setUpstream: input?.["setUpstream"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitBranchCheckout =
+  (raw: RawClient["server.git"]) => (input: ExperimentalGitBranchCheckoutInput) =>
+    preserveEffect<ExperimentalGitBranchCheckoutOutput>()(
+      raw["git.branch.checkout"]({
+        query: { location: input["location"] },
+        payload: { name: input["name"], create: input["create"], startPoint: input["startPoint"] },
+      }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalGitBranchDelete =
+  (raw: RawClient["server.git"]) => (input: ExperimentalGitBranchDeleteInput) =>
+    preserveEffect<ExperimentalGitBranchDeleteOutput>()(
+      raw["git.branch.delete"]({
+        query: { location: input["location"] },
+        payload: { name: input["name"], force: input["force"] },
+      }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalGitBranchRename =
+  (raw: RawClient["server.git"]) => (input: ExperimentalGitBranchRenameInput) =>
+    preserveEffect<ExperimentalGitBranchRenameOutput>()(
+      raw["git.branch.rename"]({
+        query: { location: input["location"] },
+        payload: { oldName: input["oldName"], newName: input["newName"] },
+      }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalGitBranchMerge = (raw: RawClient["server.git"]) => (input: ExperimentalGitBranchMergeInput) =>
+  preserveEffect<ExperimentalGitBranchMergeOutput>()(
+    raw["git.branch.merge"]({
+      query: { location: input["location"] },
+      payload: { source: input["source"], noFf: input["noFf"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitStashSave = (raw: RawClient["server.git"]) => (input?: ExperimentalGitStashSaveInput) =>
+  preserveEffect<ExperimentalGitStashSaveOutput>()(
+    raw["git.stash.save"]({
+      query: { location: input?.["location"] },
+      payload: { message: input?.["message"], includeUntracked: input?.["includeUntracked"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitStashApply = (raw: RawClient["server.git"]) => (input: ExperimentalGitStashApplyInput) =>
+  preserveEffect<ExperimentalGitStashApplyOutput>()(
+    raw["git.stash.apply"]({ query: { location: input["location"] }, payload: { index: input["index"] } }).pipe(
+      Effect.mapError(mapClientError),
+    ),
+  )
+
+const EndpointExperimentalGitStashPop = (raw: RawClient["server.git"]) => (input: ExperimentalGitStashPopInput) =>
+  preserveEffect<ExperimentalGitStashPopOutput>()(
+    raw["git.stash.pop"]({ query: { location: input["location"] }, payload: { index: input["index"] } }).pipe(
+      Effect.mapError(mapClientError),
+    ),
+  )
+
+const EndpointExperimentalGitStashDrop = (raw: RawClient["server.git"]) => (input: ExperimentalGitStashDropInput) =>
+  preserveEffect<ExperimentalGitStashDropOutput>()(
+    raw["git.stash.drop"]({ query: { location: input["location"] }, payload: { index: input["index"] } }).pipe(
+      Effect.mapError(mapClientError),
+    ),
+  )
+
+const EndpointExperimentalGitRemoteAdd = (raw: RawClient["server.git"]) => (input: ExperimentalGitRemoteAddInput) =>
+  preserveEffect<ExperimentalGitRemoteAddOutput>()(
+    raw["git.remote.add"]({
+      query: { location: input["location"] },
+      payload: { name: input["name"], url: input["url"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
+const EndpointExperimentalGitRemoteRemove =
+  (raw: RawClient["server.git"]) => (input: ExperimentalGitRemoteRemoveInput) =>
+    preserveEffect<ExperimentalGitRemoteRemoveOutput>()(
+      raw["git.remote.remove"]({ query: { location: input["location"] }, payload: { name: input["name"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
+const adaptGroupExperimentalGit = (raw: RawClient["server.git"]) => ({
+  summary: EndpointExperimentalGitSummary(raw),
+  diff: EndpointExperimentalGitDiff(raw),
+  log: EndpointExperimentalGitLog(raw),
+  commit: {
+    get: EndpointExperimentalGitCommitGet(raw),
+    create: EndpointExperimentalGitCommitCreate(raw),
+    undo: EndpointExperimentalGitCommitUndo(raw),
+  },
+  branches: EndpointExperimentalGitBranches(raw),
+  stashes: EndpointExperimentalGitStashes(raw),
+  remotes: EndpointExperimentalGitRemotes(raw),
+  stage: EndpointExperimentalGitStage(raw),
+  unstage: EndpointExperimentalGitUnstage(raw),
+  discard: EndpointExperimentalGitDiscard(raw),
+  fetch: EndpointExperimentalGitFetch(raw),
+  pull: EndpointExperimentalGitPull(raw),
+  push: EndpointExperimentalGitPush(raw),
+  branch: {
+    checkout: EndpointExperimentalGitBranchCheckout(raw),
+    delete: EndpointExperimentalGitBranchDelete(raw),
+    rename: EndpointExperimentalGitBranchRename(raw),
+    merge: EndpointExperimentalGitBranchMerge(raw),
+  },
+  stash: {
+    save: EndpointExperimentalGitStashSave(raw),
+    apply: EndpointExperimentalGitStashApply(raw),
+    pop: EndpointExperimentalGitStashPop(raw),
+    drop: EndpointExperimentalGitStashDrop(raw),
+  },
+  remote: { add: EndpointExperimentalGitRemoteAdd(raw), remove: EndpointExperimentalGitRemoteRemove(raw) },
+})
+
 const EndpointVcsInit = (raw: RawClient["server.vcs"]) => (input?: VcsInitInput) =>
   preserveEffect<VcsInitOutput>()(
     raw["vcs.init"]({ query: { location: input?.["location"], provider: input?.["provider"] } }).pipe(
@@ -1915,6 +2188,7 @@ const adaptClient = (raw: RawClient) => {
       integration: adaptGroupExperimentalIntegration(raw["server.integration"]),
       mcp: adaptGroupExperimentalMcp(raw["server.mcp"]),
       file: adaptGroupExperimentalFile(raw["server.fs"]),
+      git: adaptGroupExperimentalGit(raw["server.git"]),
       migration: adaptGroupExperimentalMigration(raw["server.migration"]),
       usage: adaptGroupExperimentalUsage(raw["server.usage"]),
       config: adaptGroupExperimentalConfig(raw["server.config"]),
@@ -2024,6 +2298,71 @@ const adaptClient = (raw: RawClient) => {
       watch: client.experimental.file.watch,
       /** @deprecated Use `client.experimental.file.unwatch`. Removed in the next minor. */
       unwatch: client.experimental.file.unwatch,
+    },
+    /** @deprecated Use `client.experimental.git`. Removed in the next minor. */
+    git: {
+      /** @deprecated Use `client.experimental.git.summary`. Removed in the next minor. */
+      summary: client.experimental.git.summary,
+      /** @deprecated Use `client.experimental.git.diff`. Removed in the next minor. */
+      diff: client.experimental.git.diff,
+      /** @deprecated Use `client.experimental.git.log`. Removed in the next minor. */
+      log: client.experimental.git.log,
+      /** @deprecated Use `client.experimental.git.commit`. Removed in the next minor. */
+      commit: {
+        /** @deprecated Use `client.experimental.git.commit.get`. Removed in the next minor. */
+        get: client.experimental.git.commit.get,
+        /** @deprecated Use `client.experimental.git.commit.create`. Removed in the next minor. */
+        create: client.experimental.git.commit.create,
+        /** @deprecated Use `client.experimental.git.commit.undo`. Removed in the next minor. */
+        undo: client.experimental.git.commit.undo,
+      },
+      /** @deprecated Use `client.experimental.git.branches`. Removed in the next minor. */
+      branches: client.experimental.git.branches,
+      /** @deprecated Use `client.experimental.git.stashes`. Removed in the next minor. */
+      stashes: client.experimental.git.stashes,
+      /** @deprecated Use `client.experimental.git.remotes`. Removed in the next minor. */
+      remotes: client.experimental.git.remotes,
+      /** @deprecated Use `client.experimental.git.stage`. Removed in the next minor. */
+      stage: client.experimental.git.stage,
+      /** @deprecated Use `client.experimental.git.unstage`. Removed in the next minor. */
+      unstage: client.experimental.git.unstage,
+      /** @deprecated Use `client.experimental.git.discard`. Removed in the next minor. */
+      discard: client.experimental.git.discard,
+      /** @deprecated Use `client.experimental.git.fetch`. Removed in the next minor. */
+      fetch: client.experimental.git.fetch,
+      /** @deprecated Use `client.experimental.git.pull`. Removed in the next minor. */
+      pull: client.experimental.git.pull,
+      /** @deprecated Use `client.experimental.git.push`. Removed in the next minor. */
+      push: client.experimental.git.push,
+      /** @deprecated Use `client.experimental.git.branch`. Removed in the next minor. */
+      branch: {
+        /** @deprecated Use `client.experimental.git.branch.checkout`. Removed in the next minor. */
+        checkout: client.experimental.git.branch.checkout,
+        /** @deprecated Use `client.experimental.git.branch.delete`. Removed in the next minor. */
+        delete: client.experimental.git.branch.delete,
+        /** @deprecated Use `client.experimental.git.branch.rename`. Removed in the next minor. */
+        rename: client.experimental.git.branch.rename,
+        /** @deprecated Use `client.experimental.git.branch.merge`. Removed in the next minor. */
+        merge: client.experimental.git.branch.merge,
+      },
+      /** @deprecated Use `client.experimental.git.stash`. Removed in the next minor. */
+      stash: {
+        /** @deprecated Use `client.experimental.git.stash.save`. Removed in the next minor. */
+        save: client.experimental.git.stash.save,
+        /** @deprecated Use `client.experimental.git.stash.apply`. Removed in the next minor. */
+        apply: client.experimental.git.stash.apply,
+        /** @deprecated Use `client.experimental.git.stash.pop`. Removed in the next minor. */
+        pop: client.experimental.git.stash.pop,
+        /** @deprecated Use `client.experimental.git.stash.drop`. Removed in the next minor. */
+        drop: client.experimental.git.stash.drop,
+      },
+      /** @deprecated Use `client.experimental.git.remote`. Removed in the next minor. */
+      remote: {
+        /** @deprecated Use `client.experimental.git.remote.add`. Removed in the next minor. */
+        add: client.experimental.git.remote.add,
+        /** @deprecated Use `client.experimental.git.remote.remove`. Removed in the next minor. */
+        remove: client.experimental.git.remote.remove,
+      },
     },
     /** @deprecated Use `client.experimental.migration`. Removed in the next minor. */
     migration: {
