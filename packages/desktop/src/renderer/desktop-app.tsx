@@ -59,7 +59,10 @@ export function DesktopApp(props: { api: ElectronAPI; version: string }) {
   )
 
   const platform = createDesktopPlatform(props.api, windowState)
-  const [sidecar, { mutate: setSidecar, refetch: retrySidecar }] = createResource(() => props.api.awaitInitialization())
+  let reconnectSidecar = false
+  const [sidecar, { mutate: setSidecar, refetch: retrySidecar }] = createResource(() =>
+    reconnectSidecar ? props.api.reconnectService() : props.api.awaitInitialization(),
+  )
 
   const [locale] = createResource(() => preloadStoredLocale(platform))
 
@@ -77,6 +80,7 @@ export function DesktopApp(props: { api: ElectronAPI; version: string }) {
   const startupError = () => firstLaunch.error ?? sidecar.error
 
   const retryStartup = () => {
+    if (sidecar.error) reconnectSidecar = true
     void Promise.all([retryFirstLaunch(), retrySidecar()]).catch(() => undefined)
     setStartup("onboardingAttempt", (value) => value + 1)
   }

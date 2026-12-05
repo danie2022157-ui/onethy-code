@@ -462,20 +462,25 @@ function createModelSelectorController(input: {
 }) {
   const model = input.model ?? useLocal().model
 
-  const allModels = createMemo(() =>
-    model
-      .list()
-      .filter((item) => model.visible({ modelID: item.id, providerID: item.provider.id }))
-      .filter((item) => (input.provider() ? item.provider.id === input.provider() : true)),
+  const scoped = createMemo(() =>
+    model.list().filter((item) => (input.provider() ? item.provider.id === input.provider() : true)),
   )
 
+  // When visibility rules hide every connected model, list them all rather than an empty selector.
+  const allModels = createMemo(() => {
+    const visible = scoped().filter((item) => model.visible({ modelID: item.id, providerID: item.provider.id }))
+
+    return visible.length > 0 ? visible : scoped()
+  })
+
   return {
-    all: () => model.list().filter((item) => (input.provider() ? item.provider.id === input.provider() : true)),
+    all: scoped,
     models: (search: string) => {
       const query = search.trim()
 
+      // A search reaches every connected model, including those hidden from the default list.
       const filtered = query
-        ? allModels().filter((item) => matchesModelSearch(query, [item.name, item.id, item.provider.name]))
+        ? scoped().filter((item) => matchesModelSearch(query, [item.name, item.id, item.provider.name]))
         : allModels()
 
       return [...filtered].sort((a, b) => a.name.localeCompare(b.name))
@@ -1051,7 +1056,7 @@ export function DialogSelectModel(props: { provider?: string; model?: ModelState
             type="button"
             class="flex items-center gap-2 text-left text-xs rounded-md px-2 py-1 transition-colors cursor-pointer"
             classList={{
-              "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold": fusion.enabled(),
+              "bg-v2-state-bg-success text-v2-state-fg-success font-semibold": fusion.enabled(),
               "text-v2-text-text-muted hover:text-v2-text-text-base hover:bg-v2-overlay-simple-overlay-hover":
                 !fusion.enabled(),
             }}

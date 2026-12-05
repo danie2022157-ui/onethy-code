@@ -79,6 +79,7 @@ describe("createRequestQueue", () => {
       "/api/vcs?location[directory]=%2Fa",
       "/api/vcs/diff?location[directory]=%2Fa",
       "/api/worktree",
+      "/api/fs/find?location[directory]=%2Fa",
       "/api/session/ses_1",
       "/api/vcsx",
     ]
@@ -86,10 +87,10 @@ describe("createRequestQueue", () => {
     const responses = paths.map((path) => input.queue.fetch(`http://server${path}`))
     await input.settle()
     const started = () => input.pending.map((item) => new URL(item.url).pathname)
-    // Two slow requests fill the slow share; the worktree read waits while the fast reads jump ahead.
+    // Two slow requests fill the slow share; worktree and fs/find wait while the fast reads jump ahead.
     expect(started()).toEqual(["/api/vcs", "/api/vcs/diff", "/api/session/ses_1", "/api/vcsx"])
     expect(input.queue.inflight()).toBe(4)
-    expect(input.queue.queued()).toBe(1)
+    expect(input.queue.queued()).toBe(2)
     // A fast request finishing does not free a slow slot.
     input.pending[2]!.resolve()
     await input.settle()
@@ -97,6 +98,16 @@ describe("createRequestQueue", () => {
     input.pending[0]!.resolve()
     await input.settle()
     expect(started()).toEqual(["/api/vcs", "/api/vcs/diff", "/api/session/ses_1", "/api/vcsx", "/api/worktree"])
+    input.pending[1]!.resolve()
+    await input.settle()
+    expect(started()).toEqual([
+      "/api/vcs",
+      "/api/vcs/diff",
+      "/api/session/ses_1",
+      "/api/vcsx",
+      "/api/worktree",
+      "/api/fs/find",
+    ])
     input.pending.forEach((item) => item.resolve())
     await Promise.all(responses)
     expect(input.queue.inflight()).toBe(0)

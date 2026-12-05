@@ -6,8 +6,13 @@ import { currentRoute, initialLayout, layoutPersistence, layoutSchema } from "./
 import { createSignal } from "solid-js"
 import { createSessionKeyReader, ensureSessionKey, pruneSessionKeys } from "./helpers"
 
-test.each(["settings", "connect"] as const)("%s has its own layout route", (type) => {
+test.each(["settings", "connect", "automations"] as const)("%s has its own layout route", (type) => {
   expect(currentRoute(`/${type}`, "")).toEqual({ type })
+})
+
+test("customizations routes parse section with overview fallback", () => {
+  expect(currentRoute("/customizations", "")).toEqual({ type: "customizations", section: "overview" })
+  expect(currentRoute("/customizations/mcp", "")).toEqual({ type: "customizations", section: "mcp" })
 })
 
 describe("layout persistence", () => {

@@ -504,7 +504,7 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
       get agent() {
         const agents = adapter.controls().agents
 
-        return agents.visible && agents.options.length > 0
+        return agents.options.length > 0
           ? {
               options: () => adapter.controls().agents.options.map((name) => ({ id: name, label: name })),
               current: () => adapter.controls().agents.current,

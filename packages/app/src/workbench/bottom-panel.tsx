@@ -69,6 +69,10 @@ export function WorkbenchBottomPanel() {
   const problemCount = createMemo(() => workbench.problems().length)
   const errorCount = createMemo(() => workbench.problems().filter((p) => p.severity === "error").length)
   const warningCount = createMemo(() => workbench.problems().filter((p) => p.severity === "warning").length)
+  const terminalVisible = createMemo(() => workbench.bottomOpen() && workbench.bottomTab() === "terminal")
+  const outputVisible = createMemo(() => workbench.bottomOpen() && workbench.bottomTab() === "output")
+  const logsVisible = createMemo(() => workbench.bottomOpen() && workbench.bottomTab() === "logs")
+  const debugVisible = createMemo(() => workbench.bottomOpen() && workbench.bottomTab() === "debug")
 
   const maxHeight = () => computeMaxHeight()
   const effectiveHeight = () => (maximized() ? maxHeight() : workbench.bottomHeight())
@@ -194,12 +198,12 @@ export function WorkbenchBottomPanel() {
                 class="size-full"
                 classList={{ hidden: workbench.bottomTab() !== "terminal" }}
               >
-                <TerminalTab visible={workbench.bottomOpen() && workbench.bottomTab() === "terminal"} />
+                <TerminalTab visible={terminalVisible()} />
               </div>
             </Show>
 
             <Show when={workbench.bottomTab() === "output"}>
-              <OutputTab visible={workbench.bottomOpen() && workbench.bottomTab() === "output"} />
+              <OutputTab visible={outputVisible()} />
             </Show>
 
             <Show when={workbench.bottomTab() === "problems"}>
@@ -207,11 +211,11 @@ export function WorkbenchBottomPanel() {
             </Show>
 
             <Show when={workbench.bottomTab() === "logs"}>
-              <LogsTab visible={workbench.bottomOpen() && workbench.bottomTab() === "logs"} />
+              <LogsTab visible={logsVisible()} />
             </Show>
 
             <Show when={workbench.bottomTab() === "debug"}>
-              <DebugTab visible={workbench.bottomOpen() && workbench.bottomTab() === "debug"} />
+              <DebugTab visible={debugVisible()} />
             </Show>
           </div>
         </div>

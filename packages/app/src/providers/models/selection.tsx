@@ -107,7 +107,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     })
 
     const agentsVisible = createMemo(
-      () => settings.visibility.customAgents() || hasCustomAgent(list()) || list().some((item) => item.name === "omni"),
+      () => list().length > 0 || settings.visibility.customAgents() || hasCustomAgent(list()),
     )
     const connected = createMemo(() => new Set(providers.connected().map((item) => item.id)))
 

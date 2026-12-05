@@ -39,22 +39,20 @@ const connect = Effect.fn("BackgroundService.connect")(function* (mode: "initial
   const path = yield* Path.Path
   const desktopCli = yield* DesktopCli.Service
   const runFork = Effect.runForkWith(yield* Effect.context<FileSystem.FileSystem | Path.Path>())
-  const isolated = process.env.OPENCODE_DESKTOP_ISOLATED_SERVER === "1"
+  const isolated = !app.isPackaged && process.env.OPENCODE_DESKTOP_ISOLATED_SERVER === "1"
   const cli = yield* desktopCli.resolve
   const version = serviceVersion({ channel: CHANNEL, isolated, mode, version: cli.version })
 
-  if (isolated) process.env.XDG_STATE_HOME = app.getPath("userData")
+  if (isolated) {
+    process.env.XDG_STATE_HOME = app.getPath("userData")
+    process.env.OMNICODE_STATE_DIR = path.join(app.getPath("userData"), "omnicode", "state")
+  }
+
   const client = yield* Effect.promise(() => import("@opencode/client/service"))
 
   const file =
     process.env.OPENCODE_DESKTOP_SERVER_CHANNEL === "local"
-      ? path.join(
-          isolated
-            ? app.getPath("userData")
-            : process.env.XDG_STATE_HOME ?? path.join(app.getPath("home"), ".local", "state"),
-          "opencode",
-          "service-local.json",
-        )
+      ? path.join(path.dirname(client.fallback()), "service-local.json")
       : undefined
 
   const ensure = (required = version) =>
@@ -73,11 +71,14 @@ const connect = Effect.fn("BackgroundService.connect")(function* (mode: "initial
         runFork(Effect.logInfo("v2 CLI background service starting", { reason, previousVersion })),
     })
 
+  const retryVersion =
+    process.env.OMNICODE_ACTIVE === "1" || process.env.ONETHY_ACTIVE === "1" ? undefined : cli.version
+
   const runEnsure = () =>
     ensure().catch((error) => {
       if (!shouldRetryEnsure(version, error instanceof Error ? error.message : String(error))) throw error
 
-      return ensure(cli.version)
+      return ensure(retryVersion)
     })
 
   // A compatible service the entry module already found is adopted at once; ensure() still runs

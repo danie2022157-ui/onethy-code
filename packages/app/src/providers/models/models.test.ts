@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { latestModels, uniqueModels } from "./models"
+import { latestModels, recentModels, uniqueModels } from "./models"
 
 const model = (provider: string, id: string, release_date: string, family?: string) => ({
   id,
@@ -51,5 +51,26 @@ test("uniqueModels keeps the first of each model in order", () => {
     { providerID: "a", modelID: "1" },
     { providerID: "b", modelID: "1" },
     { providerID: "a", modelID: "2" },
+  ])
+})
+
+test("recentModels keeps recent models and falls back per provider when none are recent", () => {
+  const now = Date.parse("2026-12-04")
+  const released = (x: { release_date: string }) => Date.parse(x.release_date)
+
+  expect(
+    recentModels(
+      [
+        model("a", "a-old", "2026-01-01", "f"),
+        model("a", "a-recent", "2026-11-01", "g"),
+        model("b", "b-old", "2025-03-01", "f"),
+        model("b", "b-newer", "2025-09-01", "f"),
+      ],
+      released,
+      now,
+    ),
+  ).toEqual([
+    { providerID: "a", modelID: "a-recent" },
+    { providerID: "b", modelID: "b-newer" },
   ])
 })

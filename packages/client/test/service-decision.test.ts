@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
-import { decide, type LocalService } from "../src/service-probe"
+import path from "node:path"
+import { decide, fallback, type LocalService } from "../src/service-probe"
 
 const protocolError =
   "Background service uses an incompatible health protocol. Update this client or explicitly restart the service."
@@ -51,4 +52,29 @@ test("a version mismatch replaces the service, handing off terminals only when i
     _tag: "replace",
     pty: "clear",
   })
+})
+
+test("fallback respects OMNICODE_STATE_DIR and skips empty overrides", () => {
+  const keys = ["OMNICODE_ACTIVE", "ONETHY_ACTIVE", "OMNICODE_STATE_DIR", "XDG_STATE_HOME", "LOCALAPPDATA"] as const
+  const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]))
+  try {
+    process.env.OMNICODE_ACTIVE = "1"
+    process.env.ONETHY_ACTIVE = "1"
+    process.env.OMNICODE_STATE_DIR = path.join(path.sep, "tmp", "isolated-omnicode-state")
+    expect(fallback()).toBe(path.join(path.sep, "tmp", "isolated-omnicode-state", "service.json"))
+
+    process.env.OMNICODE_STATE_DIR = ""
+    process.env.XDG_STATE_HOME = path.join(path.sep, "tmp", "xdg-state")
+    process.env.LOCALAPPDATA = path.join(path.sep, "tmp", "local-app-data")
+    expect(fallback()).toBe(
+      process.platform === "win32"
+        ? path.join(process.env.LOCALAPPDATA, "omnicode", "state", "service.json")
+        : path.join(process.env.XDG_STATE_HOME, "omnicode", "service.json"),
+    )
+  } finally {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key]
+      else process.env[key] = saved[key]
+    }
+  }
 })

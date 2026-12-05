@@ -33,6 +33,20 @@ export function latestModels<T extends { id: string; provider: { id: string }; f
   )
 }
 
+// The latest models released within six months, per provider. A provider with nothing that recent (a stable catalog,
+// or a skewed system clock) falls back to its newest model of each family, so it never disappears from the selector.
+export function recentModels<T extends { id: string; provider: { id: string }; family?: string; release_date: string }>(
+  models: T[],
+  released: (model: T) => number,
+  now = Date.now(),
+) {
+  return [...Map.groupBy(models, (x) => x.provider.id).values()].flatMap((provider) => {
+    const recent = provider.filter((x) => Math.abs(now - released(x)) < sixMonths)
+
+    return latestModels(recent.length > 0 ? recent : provider)
+  })
+}
+
 export function uniqueModels(models: ModelKey[]) {
   const seen = new Set<string>()
 
@@ -73,13 +87,7 @@ const createModelsController = (directory: Accessor<string | undefined>) => {
   )
 
   const latest = createMemo(() =>
-    latestModels(
-      available().filter((x) => {
-        const released = release().get(modelKey({ providerID: x.provider.id, modelID: x.id })) ?? NaN
-
-        return Math.abs(Date.now() - released) < sixMonths
-      }),
-    ),
+    recentModels(available(), (x) => release().get(modelKey({ providerID: x.provider.id, modelID: x.id })) ?? NaN),
   )
 
   const latestSet = createMemo(() => new Set(latest().map((x) => modelKey(x))))

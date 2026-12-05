@@ -9,7 +9,7 @@ const requestQueueLimit = 4
 // may hold at most this many slots, so a session mount's small reads never queue behind them.
 const requestQueueSlowLimit = 2
 
-const slowRequestPaths = ["/api/vcs", "/api/worktree"]
+const slowRequestPaths = ["/api/vcs", "/api/worktree", "/api/fs/find"]
 
 // A mount legitimately fires a dozen requests at once; only a request that has waited this long
 // for a slot indicates the server is not keeping up.

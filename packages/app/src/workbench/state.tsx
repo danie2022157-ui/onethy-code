@@ -182,6 +182,13 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
     const initial = readStoredWorkbench()
     const [state, setState] = createStore<PersistedWorkbenchState>(initial)
     const [bridge, setBridge] = createSignal<SessionWorkbenchBridge | undefined>(undefined)
+    const [auxHandlers, setAuxHandlers] = createSignal<
+      | {
+          openFile: (path: string, line?: number) => void
+          openDiff: () => void
+        }
+      | undefined
+    >(undefined)
     const [customProblems, setCustomProblems] = createSignal<readonly DiagnosticProblem[]>([])
     const [pendingEditorRequest, setPendingEditorRequest] = createSignal<EditorOpenRequest | undefined>(undefined)
     const [gitRevision, setGitRevision] = createSignal(0)
@@ -414,7 +421,23 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
       return undefined
     }
 
+    const registerAuxHandlers = (handlers: { openFile: (path: string, line?: number) => void; openDiff: () => void }) => {
+      setAuxHandlers(handlers)
+
+      return () => {
+        setAuxHandlers((current) => (current === handlers ? undefined : current))
+      }
+    }
+
     const openFile = async (path: string, opts?: { line?: number; endLine?: number; edit?: boolean }) => {
+      const aux = auxHandlers()
+
+      if (aux) {
+        aux.openFile(path, opts?.line)
+
+        return
+      }
+
       const request: EditorOpenRequest = {
         path,
         line: opts?.line,
@@ -440,6 +463,12 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
     }
 
     const openDiff = (file?: string) => {
+      const aux = auxHandlers()
+
+      if (aux) {
+        aux.openDiff()
+      }
+
       if (state.layoutMode === "chat") {
         setState("layoutMode", "split")
         persist()
@@ -545,6 +574,7 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
       activeSession,
       activeSessionID,
       registerSessionBridge,
+      registerAuxHandlers,
       bridge,
       openFile,
       openDiff,

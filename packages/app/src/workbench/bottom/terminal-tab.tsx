@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js"
+import { Key } from "@solid-primitives/keyed"
 import type { Pty } from "@opencode/client/promise"
 import type { FitAddon, Terminal } from "ghostty-web"
 import { Option, Predicate, Schema } from "effect"
@@ -103,11 +104,15 @@ function getHoveredLinkText(term: Terminal) {
   return typeof text === "string" ? text : undefined
 }
 
-function createBatchedWriter(write: (data: string, done?: VoidFunction) => void) {
+function createBatchedWriter(
+  write: (data: string, done?: VoidFunction) => void,
+  canWrite: () => boolean,
+) {
   let chunks: string[] | undefined
   let waits: VoidFunction[] | undefined
   let scheduled = false
   let writing = false
+  let cancelled = false
 
   const settle = () => {
     if (scheduled || writing || chunks?.length) return
@@ -118,6 +123,13 @@ function createBatchedWriter(write: (data: string, done?: VoidFunction) => void)
   }
 
   const run = () => {
+    if (cancelled || !canWrite()) {
+      chunks = undefined
+      scheduled = false
+      writing = false
+      settle()
+      return
+    }
     if (writing) return
     scheduled = false
     const items = chunks
@@ -129,6 +141,12 @@ function createBatchedWriter(write: (data: string, done?: VoidFunction) => void)
     writing = true
     write(items.join(""), () => {
       writing = false
+      if (cancelled || !canWrite()) {
+        chunks = undefined
+        scheduled = false
+        settle()
+        return
+      }
       if (chunks?.length) {
         if (scheduled) return
         scheduled = true
@@ -140,7 +158,7 @@ function createBatchedWriter(write: (data: string, done?: VoidFunction) => void)
   }
 
   const push = (data: string) => {
-    if (!data) return
+    if (!data || cancelled || !canWrite()) return
     chunks = chunks ? [...chunks, data] : [data]
     if (scheduled || writing) return
     scheduled = true
@@ -148,6 +166,13 @@ function createBatchedWriter(write: (data: string, done?: VoidFunction) => void)
   }
 
   const flush = (done?: VoidFunction) => {
+    if (cancelled || !canWrite()) {
+      chunks = undefined
+      scheduled = false
+      writing = false
+      done?.()
+      return
+    }
     if (!scheduled && !writing && !chunks?.length) {
       done?.()
       return
@@ -156,7 +181,15 @@ function createBatchedWriter(write: (data: string, done?: VoidFunction) => void)
     run()
   }
 
-  return { push, flush }
+  const cancel = () => {
+    cancelled = true
+    chunks = undefined
+    scheduled = false
+    writing = false
+    settle()
+  }
+
+  return { push, flush, cancel }
 }
 
 async function openPtySocket(ctx: ServerCtx, ptyID: string, directory: string, cursor: number) {
@@ -267,11 +300,13 @@ function PtyTerminalSurface(props: {
     }
   })
 
+  let focusTimer: ReturnType<typeof setTimeout> | undefined
+
   const scheduleFit = () => {
     if (disposed || !fitAddon || fitFrame !== undefined) return
     fitFrame = requestAnimationFrame(() => {
       fitFrame = undefined
-      if (disposed || !fitAddon || !container) return
+      if (disposed || !fitAddon || !container || !term) return
       if (container.clientWidth === 0 || container.clientHeight === 0) return
       fitAddon.fit()
     })
@@ -318,32 +353,41 @@ function PtyTerminalSurface(props: {
 
   const focusTerminal = () => {
     const t = term
-    if (!t) return
-    const focus = () => (t.textarea ? t.textarea.focus({ preventScroll: true }) : t.focus())
+    if (disposed || !t) return
+    const focus = () => {
+      if (disposed || term !== t) return
+      if (t.textarea) {
+        t.textarea.focus({ preventScroll: true })
+        return
+      }
+      t.focus()
+    }
     focus()
-    setTimeout(focus, 0)
+    if (focusTimer !== undefined) clearTimeout(focusTimer)
+    focusTimer = setTimeout(focus, 0)
   }
 
   createEffect(() => {
     const colors = terminalColors()
     const mode = theme.mode() === "dark" ? "dark" : "light"
-    if (!term) return
+    if (disposed || !term) return
     setOptionIfSupported(term, "theme", colors)
     setOptionIfSupported(term, "colorScheme", mode)
   })
 
   createEffect(() => {
     const font = fontFamily()
-    if (!term) return
+    if (disposed || !term) return
     setOptionIfSupported(term, "fontFamily", font)
     scheduleFit()
   })
 
   createEffect(() => {
-    if (!props.active) return
+    const active = props.active
+    if (!active) return
     scheduleFit()
     requestAnimationFrame(() => {
-      if (!disposed && props.active) focusTerminal()
+      if (!disposed) focusTerminal()
     })
   })
 
@@ -383,7 +427,17 @@ function PtyTerminalSurface(props: {
 
       term = t
       setOptionIfSupported(t, "colorScheme", theme.mode() === "dark" ? "dark" : "light")
-      const writer = createBatchedWriter((data, done) => t.write(data, done))
+      const writer = createBatchedWriter(
+        (data, done) => {
+          if (disposed || term !== t) {
+            done?.()
+            return
+          }
+          t.write(data, done)
+        },
+        () => !disposed && term === t,
+      )
+      cleanups.push(() => writer.cancel())
 
       t.attachCustomKeyEventHandler((event) => {
         const key = event.key.toLowerCase()
@@ -462,6 +516,7 @@ function PtyTerminalSurface(props: {
 
       props.onRegister(ptyID, {
         clear: () => {
+          if (disposed || term !== t) return
           t.clear()
           focusTerminal()
         },
@@ -470,7 +525,7 @@ function PtyTerminalSurface(props: {
       })
 
       scheduleFit()
-      if (props.active) focusTerminal()
+      if (untrack(() => props.active)) focusTerminal()
 
       const decoder = new TextDecoder()
 
@@ -518,7 +573,7 @@ function PtyTerminalSurface(props: {
         ws = socket
 
         const handleOpen = () => {
-          if (disposed) return
+          if (disposed || term !== t) return
           tries = 0
           setStatus("connected")
           setSurfaceError(undefined)
@@ -592,8 +647,11 @@ function PtyTerminalSurface(props: {
 
     onCleanup(() => {
       disposed = true
+      term = undefined
+      fitAddon = undefined
       props.onUnregister(ptyID)
       if (fitFrame !== undefined) cancelAnimationFrame(fitFrame)
+      if (focusTimer !== undefined) clearTimeout(focusTimer)
       if (sizeTimer !== undefined) clearTimeout(sizeTimer)
       if (reconnTimer !== undefined) clearTimeout(reconnTimer)
       dropSocket?.()
@@ -937,20 +995,20 @@ export function TerminalTab(props: { visible?: boolean }) {
               </Show>
             }
           >
-            <For each={ptys()}>
+            <Key each={ptys()} by={(item) => item.id}>
               {(pty) => {
                 const ctx = workbench.activeServerCtx()
                 const dir = workbench.activeDirectory()
-                const isActive = () => props.visible !== false && activeId() === pty.id
+                const isActive = createMemo(() => props.visible !== false && activeId() === pty().id)
 
                 return (
                   <Show when={ctx && dir}>
                     <div
                       class="absolute inset-0"
-                      classList={{ hidden: activeId() !== pty.id }}
+                      classList={{ hidden: activeId() !== pty().id }}
                     >
                       <PtyTerminalSurface
-                        pty={pty}
+                        pty={pty()}
                         ctx={ctx!}
                         directory={dir!}
                         active={isActive()}
@@ -962,7 +1020,7 @@ export function TerminalTab(props: { visible?: boolean }) {
                   </Show>
                 )
               }}
-            </For>
+            </Key>
           </Show>
         </div>
       </div>

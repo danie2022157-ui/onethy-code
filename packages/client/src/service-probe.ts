@@ -39,13 +39,13 @@ function fail(message: string) {
 export function fallback() {
   if (process.env["OMNICODE_ACTIVE"] === "1" || process.env["ONETHY_ACTIVE"] === "1") {
     const stateDir =
-      process.env["OMNICODE_STATE_DIR"] ??
+      process.env["OMNICODE_STATE_DIR"] ||
       (process.platform === "win32"
-        ? join(process.env["LOCALAPPDATA"] ?? join(homedir(), "AppData", "Local"), "omnicode", "state")
-        : join(process.env["XDG_STATE_HOME"] ?? join(homedir(), ".local", "state"), "omnicode"))
+        ? join(process.env["LOCALAPPDATA"] || join(homedir(), "AppData", "Local"), "omnicode", "state")
+        : join(process.env["XDG_STATE_HOME"] || join(homedir(), ".local", "state"), "omnicode"))
     return join(stateDir, "service.json")
   }
-  return join(process.env["XDG_STATE_HOME"] ?? join(homedir(), ".local", "state"), "opencode", "service.json")
+  return join(process.env["XDG_STATE_HOME"] || join(homedir(), ".local", "state"), "opencode", "service.json")
 }
 
 /** Whether two registrations describe the same service instance. */

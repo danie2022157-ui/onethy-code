@@ -27,12 +27,15 @@ import {
 } from "@/new-session/project/selector"
 import type { useNewSessionLocationDialog } from "@/new-session/location/dialog"
 import { useLanguage } from "@/runtime/i18n/language"
+import { useOnethyI18n } from "@/runtime/i18n/onethy"
 import { useWorkspaceLocation } from "@/workspaces/location"
 import { useProviders } from "@/providers/catalog/providers"
 import { NEW_SESSION_CONTENT_WIDTH } from "@/new-session/layout"
 import { Persist, persisted } from "@/runtime/persistence/storage"
 import { Persistence } from "@/runtime/persistence/schema"
 import { useSettings } from "@/settings/model"
+import { ExplorerIcon, GitBranchIcon } from "@/workbench/icons"
+import { LaptopDeviceIcon } from "@/agents-window/icons"
 import type { NewSessionWorkspaceController } from "./workspace/controller"
 import { NewSessionBranch } from "./workspace/selector"
 import { NewSessionBrickBreaker } from "./brick-breaker"
@@ -73,6 +76,7 @@ export function NewSessionView(props: {
   )
 
   const settings = useSettings()
+  const { tr } = useOnethyI18n()
 
   const [wordmark, setWordmark] = createStore<WordmarkState>({ mode: "flat", game: false })
 
@@ -88,48 +92,103 @@ export function NewSessionView(props: {
   const handles: BrickBreakerHandles = {}
   let panel!: HTMLDivElement
 
+  const workspaceModeLabel = () => {
+    if (!props.workspace.bar.visible()) return tr("Local", "Local")
+    const val = props.workspace.selection.value()
+
+    if (val === "main") return tr("Branch", "Branch")
+    if (val === "create") return tr("New Worktree", "Nova Worktree")
+
+    return getFilename(val) || tr("Worktree", "Worktree")
+  }
+
   return (
     <div class="@container relative flex flex-col min-h-0 h-full flex-1">
       <div
         ref={panel}
         data-component="new-session"
-        class="relative isolate flex-1 min-h-0 overflow-hidden rounded-[10px] bg-v2-background-bg-base shadow-[var(--v2-elevation-raised)]"
+        class="relative isolate flex-1 min-h-0 overflow-hidden bg-v2-background-bg-base"
       >
         <ComposerDropzone
           active={props.composer.state.drag === "active"}
           input={props.composer.model.selection.current()?.capabilities.input}
         />
-        <div class="absolute inset-x-0 top-[25.375%] flex justify-center px-6">
+        <div class="absolute inset-x-0 top-[21%] flex justify-center px-6">
           <div class={NEW_SESSION_CONTENT_WIDTH}>
-            <NewSessionWordmark
-              ref={(box) => setWordmark("box", box)}
-              sound={settings.sounds.interfaceEnabled}
-              onOpen={() => setWordmark("mode", "open")}
-              onClose={() => setWordmark("mode", "closing")}
-              onFlat={() => setWordmark("mode", "flat")}
-              onPlay={(ball) => {
-                handles.ball = ball
-                setWordmark("game", true)
-              }}
-            />
-            <div class="mt-8 flex flex-col gap-3">
-              <div data-slot="new-session-composer" class="flex flex-col gap-1">
+            <div class="mb-6 flex flex-col items-center gap-2.5 text-center">
+              <div class="opacity-85">
+                <NewSessionWordmark
+                  ref={(box) => setWordmark("box", box)}
+                  sound={settings.sounds.interfaceEnabled}
+                  onOpen={() => setWordmark("mode", "open")}
+                  onClose={() => setWordmark("mode", "closing")}
+                  onFlat={() => setWordmark("mode", "flat")}
+                  onPlay={(ball) => {
+                    handles.ball = ball
+                    setWordmark("game", true)
+                  }}
+                />
+              </div>
+              <h1 class="text-[24px] font-semibold tracking-[-0.025em] text-v2-text-text-base">
+                {tr("Let's ship something", "Vamos construir algo incrível")}
+              </h1>
+            </div>
+
+            <div class="flex flex-col gap-3">
+              <div data-slot="new-session-composer" class="flex flex-col">
+                {/* Signature Agents Window attached Context Strip atop the Composer */}
+                <Show when={props.project.selected()}>
+                  {(project) => (
+                    <div class="flex items-end ps-2">
+                      <div data-slot="agents-context-strip">
+                        <span data-slot="agents-context-chip" class="cursor-default">
+                          <LaptopDeviceIcon size={13} class="text-v2-icon-icon-muted" />
+                          <span>{tr("This Computer", "Este Computador")}</span>
+                        </span>
+
+                        <button
+                          type="button"
+                          data-slot="agents-context-chip"
+                          data-action="prompt-project-strip"
+                          onClick={() => location()}
+                          title={props.workspace.project.root()}
+                        >
+                          <ExplorerIcon size={13} class="text-v2-icon-icon-muted" />
+                          <span class="max-w-[160px] truncate text-v2-text-text-base">{displayName(project())}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-slot="agents-context-chip"
+                          onClick={() => location(project())}
+                          title={tr("Switch branch or worktree mode", "Alternar modo de branch ou worktree")}
+                        >
+                          <GitBranchIcon size={13} class="text-v2-icon-icon-muted" />
+                          <span>{workspaceModeLabel()}</span>
+                        </button>
+
+                        <div class="flex items-center">
+                          <NewSessionBranch
+                            workspace={props.workspace}
+                            onDone={props.composer.restoreFocus}
+                            onWorktree={project().id && project().vcs === "git" ? () => location(project()) : undefined}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </Show>
+
                 <div class="relative z-10">
                   <Composer model={props.composer} />
                 </div>
+
                 <Show when={props.project.selected()}>
                   {(project) => (
                     <NewSessionLocation
                       project={project()}
                       workspace={props.workspace.bar.visible() ? props.workspace.selection.value() : "main"}
                       root={props.workspace.project.root()}
-                      branch={
-                        <NewSessionBranch
-                          workspace={props.workspace}
-                          onDone={props.composer.restoreFocus}
-                          onWorktree={project().id && project().vcs === "git" ? () => location(project()) : undefined}
-                        />
-                      }
                       onboarding={onboardingReady() && !onboarding.used && props.workspace.bar.visible()}
                       onClick={() => location()}
                     />
@@ -371,18 +430,21 @@ function NewSessionLocation(props: {
       </div>
       {/* An open tooltip can outlive this row; keep its path instead of a stale Show accessor. */}
       <Show when={path()} keyed>
-        {(directory) => (
-          <div
-            class="flex min-w-0 flex-1 justify-end pe-1.5 @max-[560px]:hidden"
-            style={{ "min-width": `min(50%, ${Math.ceil(fitted().minimum) + 26}px)` }}
-          >
-            <Tooltip
-              placement="top"
-              value={directory}
-              disabled={fitted().text === directory && fitted().minimum <= layout.width}
-              class="flex min-w-0 flex-1"
-              contentClass="max-w-[calc(100vw-32px)] break-all"
+        {(directory) => {
+          const tooltipDisabled = createMemo(() => fitted().text === directory && fitted().minimum <= layout.width)
+
+          return (
+            <div
+              class="flex min-w-0 flex-1 justify-end pe-1.5 @max-[560px]:hidden"
+              style={{ "min-width": `min(50%, ${Math.ceil(fitted().minimum) + 26}px)` }}
             >
+              <Tooltip
+                placement="top"
+                value={directory}
+                disabled={tooltipDisabled()}
+                class="flex min-w-0 flex-1"
+                contentClass="max-w-[calc(100vw-32px)] break-all"
+              >
               <span
                 ref={(row) =>
                   createResizeObserver(row, () => {
@@ -425,7 +487,8 @@ function NewSessionLocation(props: {
               </span>
             </Tooltip>
           </div>
-        )}
+          )
+        }}
       </Show>
     </div>
   )

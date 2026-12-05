@@ -1,3 +1,4 @@
+import { useNavigate } from "@solidjs/router"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { useTheme } from "@opencode/ui/theme/context"
 import { useCommand } from "@/shell/commands/command"
@@ -6,11 +7,14 @@ import { useOnethyI18n } from "@/runtime/i18n/onethy"
 import { useSettingsDialog } from "@/settings/command"
 import { useFusion } from "@/providers/models/fusion"
 import { showToast } from "@/shell/notifications/toast"
+import { useAgentsWindow } from "@/agents-window/state"
 import { useWorkbench } from "./state"
 
 export function useWorkbenchCommands() {
+  const navigate = useNavigate()
   const command = useCommand()
   const workbench = useWorkbench()
+  const agentsWindow = useAgentsWindow()
   const dialog = useDialog()
   const theme = useTheme()
   const platform = usePlatform()
@@ -42,105 +46,142 @@ export function useWorkbenchCommands() {
   command.register("workbench", () => [
     {
       id: "workbench.sidebar.toggle",
-      title: tr("Toggle Tool Sidebar", "Alternar Sidebar de Ferramentas"),
+      title: tr("Toggle Sessions Sidebar", "Alternar Sidebar de Sessões"),
       category: "IDE",
       keybind: "mod+b",
-      onSelect: () => workbench.toggleSidebar(),
+      onSelect: () => agentsWindow.toggleLeftSidebar(),
     },
     {
       id: "workbench.bottom.toggle",
       title: tr("Toggle Bottom Panel (Terminal / Logs / Problems)", "Alternar Painel Inferior (Terminal / Logs / Problems)"),
       category: "IDE",
-      keybind: "mod+`,mod+j",
+      keybind: "mod+`",
       onSelect: () => workbench.toggleBottom(),
     },
     {
+      id: "workbench.aux.toggle",
+      title: tr("Toggle Right Workspace Panel", "Alternar Painel Auxiliar Direito"),
+      category: "IDE",
+      onSelect: () => agentsWindow.toggleAuxOpen(),
+    },
+    {
       id: "workbench.activity.explorer",
-      title: tr("Open File Explorer", "Abrir Explorer de Arquivos"),
+      title: tr("Open Files Panel", "Abrir Painel de Arquivos"),
       category: "IDE",
       keybind: "shift+mod+e",
       slash: "explorer",
-      onSelect: () => workbench.openActivity("explorer"),
+      onSelect: () => {
+        agentsWindow.setFilesMode("tree")
+        agentsWindow.openAuxTab("files")
+      },
     },
     {
       id: "workbench.activity.search",
-      title: tr("Open Global Code Search", "Abrir Busca Global no Código"),
+      title: tr("Search in Files", "Buscar nos Arquivos"),
       category: "IDE",
       keybind: "shift+mod+f",
       slash: "search",
-      onSelect: () => workbench.openActivity("search"),
+      onSelect: () => agentsWindow.openFilesSearch(),
     },
     {
       id: "workbench.activity.git",
-      title: tr("Open Git & Worktrees", "Abrir Git & Worktrees"),
+      title: tr("Open Changes & Git Panel", "Abrir Painel de Alterações & Git"),
       category: "IDE",
       keybind: "shift+mod+g",
       slash: "git",
-      onSelect: () => workbench.openActivity("git"),
+      onSelect: () => agentsWindow.openAuxTab("changes"),
+    },
+    {
+      id: "workbench.aux.browser",
+      title: tr("Open Integrated Browser Panel", "Abrir Navegador Integrado"),
+      category: "IDE",
+      keybind: "shift+mod+b",
+      slash: "browser",
+      onSelect: () => agentsWindow.openAuxTab("browser"),
+    },
+    {
+      id: "workbench.automations",
+      title: tr("Open Automations", "Abrir Automações"),
+      category: "OnethyCode",
+      slash: "automations",
+      onSelect: () => navigate("/automations"),
+    },
+    {
+      id: "workbench.customizations.overview",
+      title: tr("Open Customizations Overview", "Abrir Visão Geral de Customizações"),
+      category: "OnethyCode",
+      slash: "customizations",
+      onSelect: () => navigate("/customizations/overview"),
     },
     {
       id: "workbench.activity.agents",
-      title: tr("Open Agents, Subagents & Approvals Panel", "Abrir Painel de Agentes, Subagentes & Aprovações"),
+      title: tr("Manage Agents & Permissions", "Gerenciar Agentes & Permissões"),
       category: tr("Agent", "Agente"),
-      keybind: "shift+mod+a",
       slash: "agents",
-      onSelect: () => workbench.openActivity("agents"),
-    },
-    {
-      id: "workbench.activity.sessions",
-      title: tr("Open Sessions Panel", "Abrir Painel de Sessões"),
-      category: tr("Session", "Sessão"),
-      slash: "sessions",
-      onSelect: () => workbench.openActivity("sessions"),
+      onSelect: () => navigate("/customizations/agents"),
     },
     {
       id: "workbench.activity.mcp",
       title: tr("Manage MCP Servers", "Gerenciar Servidores MCP"),
       category: "IDE",
       slash: "mcps",
-      onSelect: () => workbench.openActivity("mcp"),
+      onSelect: () => navigate("/customizations/mcp"),
     },
     {
       id: "workbench.activity.skills",
-      title: tr("Customizations Hub (Skills, Hooks, Mods, Modes & Commands)", "Hub de Customizações (Skills, Hooks, Mods, Modos e Comandos)"),
-      category: "OnethyCode",
-      slash: "customizations",
-      onSelect: () => workbench.openActivity("skills"),
-    },
-    {
-      id: "workbench.activity.skills.alias",
-      title: tr("View Installed Skills", "Ver Skills Instaladas"),
+      title: tr("Manage Skills", "Gerenciar Skills"),
       category: "OnethyCode",
       slash: "skills",
-      onSelect: () => workbench.openActivity("skills"),
+      onSelect: () => navigate("/customizations/skills"),
+    },
+    {
+      id: "workbench.customizations.instructions",
+      title: tr("Manage Instructions & Memory", "Gerenciar Instruções & Memória"),
+      category: "OnethyCode",
+      slash: "instructions",
+      onSelect: () => navigate("/customizations/instructions"),
+    },
+    {
+      id: "workbench.customizations.canvases",
+      title: tr("Open Canvases", "Abrir Canvases"),
+      category: "OnethyCode",
+      slash: "canvases",
+      onSelect: () => navigate("/customizations/canvases"),
     },
     {
       id: "workbench.activity.hooks",
-      title: tr("View Installed Hooks", "Ver Hooks Instalados"),
+      title: tr("Manage Hooks", "Gerenciar Hooks"),
       category: "OnethyCode",
       slash: "hooks",
-      onSelect: () => workbench.openActivity("skills"),
+      onSelect: () => navigate("/customizations/hooks"),
+    },
+    {
+      id: "workbench.customizations.tools",
+      title: tr("Inspect Tools Catalog", "Inspecionar Catálogo de Ferramentas"),
+      category: "OnethyCode",
+      slash: "tools",
+      onSelect: () => navigate("/customizations/tools"),
     },
     {
       id: "workbench.activity.mods",
-      title: tr("View Mods & Plugins", "Ver Mods & Plugins"),
+      title: tr("Manage Plugins & Extensions", "Gerenciar Plugins & Extensões"),
       category: "OnethyCode",
-      slash: "mods",
-      onSelect: () => workbench.openActivity("extensions"),
+      slash: "plugins",
+      onSelect: () => navigate("/customizations/plugins"),
     },
     {
-      id: "workbench.activity.models",
-      title: tr("Models & Omni Fusion Panel", "Painel de Modelos & Omni Fusion"),
-      category: tr("Model", "Modelo"),
-      slash: "models",
-      onSelect: () => workbench.openActivity("models"),
+      id: "workbench.customizations.extensions",
+      title: tr("Manage Extensions", "Gerenciar Extensões"),
+      category: "OnethyCode",
+      slash: "extensions",
+      onSelect: () => navigate("/customizations/extensions"),
     },
     {
       id: "workbench.bottom.terminal",
       title: tr("Open Integrated Terminal", "Abrir Terminal Integrado"),
       category: "IDE",
       slash: "terminal",
-      onSelect: () => workbench.openBottom("terminal"),
+      onSelect: () => agentsWindow.openAuxTab("terminal"),
     },
     {
       id: "workbench.bottom.output",
@@ -162,7 +203,7 @@ export function useWorkbenchCommands() {
       title: tr("View Core, Server & Desktop Logs", "Visualizar Logs do Core, Servidor e Desktop"),
       category: tr("System", "Sistema"),
       slash: "logs",
-      onSelect: () => workbench.openBottom("logs"),
+      onSelect: () => agentsWindow.openAuxTab("logs"),
     },
     {
       id: "workbench.bottom.debug",
@@ -176,21 +217,31 @@ export function useWorkbenchCommands() {
       title: tr("Layout: Chat Focus", "Layout: Foco no Chat"),
       category: tr("View", "Visualização"),
       keybind: "ctrl+alt+1",
-      onSelect: () => workbench.setLayoutMode("chat"),
+      onSelect: () => {
+        agentsWindow.setAuxOpen(false)
+        workbench.setLayoutMode("chat")
+      },
     },
     {
       id: "workbench.layout.split",
-      title: tr("Layout: Split Chat + Editor/Diff", "Layout: Split Chat + Editor/Diff"),
+      title: tr("Layout: Split Chat + Workspace Panel", "Layout: Split Chat + Painel Auxiliar"),
       category: tr("View", "Visualização"),
       keybind: "ctrl+alt+2",
-      onSelect: () => workbench.setLayoutMode("split"),
+      onSelect: () => {
+        agentsWindow.setAuxOpen(true)
+        workbench.setLayoutMode("split")
+      },
     },
     {
       id: "workbench.layout.editor",
-      title: tr("Layout: Editor Focus", "Layout: Foco no Editor"),
+      title: tr("Layout: Maximize Workspace Panel", "Layout: Maximizar Painel Auxiliar"),
       category: tr("View", "Visualização"),
       keybind: "ctrl+alt+3",
-      onSelect: () => workbench.setLayoutMode("editor"),
+      onSelect: () => {
+        agentsWindow.setAuxOpen(true)
+        agentsWindow.toggleAuxMaximized()
+        workbench.setLayoutMode("editor")
+      },
     },
     {
       id: "workbench.status",

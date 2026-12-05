@@ -197,6 +197,9 @@ export function ComposerEditor(props: ComposerEditorProps) {
     }
   }
 
+  const activeID = () => (state.popover.type === "closed" ? undefined : state.popover.activeID)
+  const history = () => (state.popover.type === "history" ? state.mode : undefined)
+
   return (
     <div class={`relative size-full flex flex-col gap-0 ${props.class ?? ""}`}>
       <input
@@ -217,9 +220,9 @@ export function ComposerEditor(props: ComposerEditorProps) {
           emptyLabel={i18n.t("ui.promptInput.noMatchingItems")}
           items={props.controller.suggestions()}
           boundary={props.suggestionBoundary}
-          activeID={state.popover.type === "closed" ? undefined : state.popover.activeID}
+          activeID={activeID()}
           search={search()}
-          history={state.popover.type === "history" ? state.mode : undefined}
+          history={history()}
           onClose={() => props.controller.dispatch({ type: "popover.close" })}
           onActiveChange={(item) => props.controller.dispatch({ type: "popover.active", id: item.id })}
           onSelect={(item) => props.controller.dispatch({ type: "popover.select", item })}
@@ -431,7 +434,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
                     title={i18n.t("ui.promptInput.chooseAgent")}
                     keybind={["Mod", "."]}
                     control={control}
-                    leadingIcon={<Icon name="models" size="small" class="shrink-0 text-emerald-500" />}
+                    leadingIcon={<Icon name="models" size="small" class="shrink-0 text-v2-icon-icon-accent" />}
                   />
                 )}
               </Show>

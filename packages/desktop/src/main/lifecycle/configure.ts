@@ -87,6 +87,10 @@ function createTestRoot() {
   process.env.XDG_CONFIG_HOME = path.join(root, "config")
   process.env.XDG_CACHE_HOME = path.join(root, "cache")
   process.env.XDG_STATE_HOME = path.join(root, "state")
+  process.env.OMNICODE_DATA_DIR = path.join(root, "data")
+  process.env.OMNICODE_CONFIG_DIR = path.join(root, "config")
+  process.env.OMNICODE_CACHE_DIR = path.join(root, "cache")
+  process.env.OMNICODE_STATE_DIR = path.join(root, "state")
 
   return root
 }

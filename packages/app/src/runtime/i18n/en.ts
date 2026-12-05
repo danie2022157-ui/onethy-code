@@ -120,6 +120,12 @@ export const dict = {
   "command.session.rename": "Rename session",
   "command.session.delete": "Delete session",
 
+  "composer.mode.simple": "Simple",
+  "composer.mode.advanced": "Advanced",
+  "composer.mode.toggle": "Switch between Simple and Advanced composer controls",
+  "composer.mode.simple.description": "Simple mode: only model and send. Switch to Advanced for effort, autopilot and fusion controls.",
+  "composer.mode.advanced.description": "Advanced mode: show all composer controls.",
+
   "palette.search.placeholder": "Search files, commands, and sessions",
   "palette.search.placeholder.home": "Search commands and sessions",
   "palette.empty": "No results found",

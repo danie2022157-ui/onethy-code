@@ -61,10 +61,10 @@ function osLabel(os: string | undefined) {
 }
 
 function mcpDotClass(status: McpServer["status"]["status"]) {
-  if (status === "connected") return "bg-emerald-500"
-  if (status === "failed") return "bg-red-500"
-  if (status === "needs_auth") return "bg-amber-500"
-  if (status === "standby") return "bg-sky-500"
+  if (status === "connected") return "bg-v2-state-fg-success"
+  if (status === "failed") return "bg-v2-state-fg-danger"
+  if (status === "needs_auth") return "bg-v2-state-fg-warning"
+  if (status === "standby") return "bg-v2-state-fg-info"
   return "bg-v2-icon-icon-muted opacity-60"
 }
 
@@ -351,7 +351,7 @@ export const DialogSystemStatus: Component<{ onClose: () => void }> = (props) =>
         </div>
       </DialogHeader>
 
-      <DialogBody class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-1 [scrollbar-width:thin]">
+      <DialogBody data-scrollable class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-1">
         {/* Connection & Server Overview */}
         <section class="rounded-lg border border-v2-border-border-muted bg-v2-background-bg-layer-01 p-3.5">
           <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -359,9 +359,9 @@ export const DialogSystemStatus: Component<{ onClose: () => void }> = (props) =>
               <span
                 class="size-2 shrink-0 rounded-full"
                 classList={{
-                  "bg-emerald-500": connection().tone === "success",
-                  "bg-amber-500": connection().tone === "warning",
-                  "bg-red-500": connection().tone === "danger",
+                  "bg-v2-state-fg-success": connection().tone === "success",
+                  "bg-v2-state-fg-warning": connection().tone === "warning",
+                  "bg-v2-state-fg-danger": connection().tone === "danger",
                   "bg-v2-icon-icon-muted opacity-60": connection().tone === "muted",
                 }}
               />
@@ -569,15 +569,15 @@ export const DialogSystemStatus: Component<{ onClose: () => void }> = (props) =>
             </div>
 
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span class="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 font-medium text-v2-state-fg-success">
+              <span class="inline-flex items-center gap-1 rounded-full border border-v2-state-border-success bg-v2-state-bg-success px-2 py-0.5 font-medium text-v2-state-fg-success">
                 <span>{tr("Connected:", "Conectados:")}</span>
                 <span class="font-mono">{mcpCounts().connected}</span>
               </span>
-              <span class="inline-flex items-center gap-1 rounded-full border border-red-500/25 bg-red-500/10 px-2 py-0.5 font-medium text-v2-state-fg-danger">
+              <span class="inline-flex items-center gap-1 rounded-full border border-v2-state-border-danger bg-v2-state-bg-danger px-2 py-0.5 font-medium text-v2-state-fg-danger">
                 <span>{tr("Failed:", "Falha:")}</span>
                 <span class="font-mono">{mcpCounts().failed}</span>
               </span>
-              <span class="inline-flex items-center gap-1 rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 font-medium text-v2-state-fg-warning">
+              <span class="inline-flex items-center gap-1 rounded-full border border-v2-state-border-warning bg-v2-state-bg-warning px-2 py-0.5 font-medium text-v2-state-fg-warning">
                 <span>{tr("Auth:", "Auth:")}</span>
                 <span class="font-mono">{mcpCounts().needsAuth}</span>
               </span>

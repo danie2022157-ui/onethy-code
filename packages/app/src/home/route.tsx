@@ -22,10 +22,7 @@ export function Home() {
   return (
     <div
       data-slot="home-panel"
-      class={`
-        mx-[var(--shell-inline-inset,8px)] mb-[var(--shell-bottom-inset,8px)] mt-[var(--shell-top-inset,8px)] flex min-h-0 flex-1 flex-col self-stretch overflow-hidden rounded-[10px]
-        bg-v2-background-bg-base shadow-[var(--v2-elevation-raised)]
-      `}
+      class="flex min-h-0 flex-1 flex-col self-stretch overflow-hidden bg-v2-background-bg-base"
     >
       <Show when={mobile()}>
         <div class="relative z-40 -mb-3 shrink-0 px-3 pt-3">

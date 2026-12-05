@@ -1,4 +1,5 @@
 import { $ } from "bun"
+import { existsSync } from "node:fs"
 import { constants, setPriority } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -13,6 +14,8 @@ async function main() {
   process.env.OPENCODE_CHANNEL = "local"
   process.env.OPENCODE_VERSION ??= `2.0.0-local-${Date.now()}`
   process.env.OPENCODE_DISABLE_CHANNEL_DB = "0"
+
+  if (process.versions.bun) process.env.BUN_BIN ??= process.execPath
   const options = selectOptions()
 
   if (options.server.type === "build") process.env.OPENCODE_DESKTOP_SERVER_CHANNEL = "local"
@@ -64,6 +67,13 @@ async function prepareServer(source: ServerSource) {
 // desktop window reads it, so it builds alongside startup instead of before it. Idle priority also
 // lowers its disk and memory priority on Windows; below-normal still delayed the window by seconds.
 function buildWebUi() {
+  if (
+    process.env.OPENCODE_DESKTOP_BUILD_WEB_UI !== "1" &&
+    existsSync(join(import.meta.dirname, "../../app/dist/index.html"))
+  ) {
+    return
+  }
+
   const started = performance.now()
 
   const build = Bun.spawn(["bun", "run", "build"], {
