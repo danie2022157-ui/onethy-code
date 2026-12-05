@@ -60,7 +60,7 @@ async function main() {
   const skipCli = process.argv.includes("--skip-cli")
   const skipWebUi = process.argv.includes("--skip-web-ui")
   const rootPkg: { readonly version?: string } = await Bun.file(path.join(root, "package.json")).json()
-  const version = rootPkg.version ?? "2.2.2"
+  const version = rootPkg.version ?? "2.2.3"
 
   const baseEnv = withBunOnPath({
     ...process.env,
