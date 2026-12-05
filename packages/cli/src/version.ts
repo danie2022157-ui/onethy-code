@@ -9,7 +9,7 @@ const isOmni = process.env.ONETHY_ACTIVE === "1" || process.env.OMNICODE_ACTIVE 
 const checkoutCommit = process.env.ONETHY_COMMIT ?? ""
 const commit = /^[a-f0-9]{7,40}$/i.test(checkoutCommit) ? checkoutCommit.slice(0, 7) : undefined
 const version = isOmni
-  ? `2.2.3 (OnethyCode${commit ? ` ${commit}` : ""})`
+  ? `2.2.4 (OnethyCode${commit ? ` ${commit}` : ""})`
   : typeof OPENCODE_VERSION === "string" ? OPENCODE_VERSION : "local"
 const channel = typeof OPENCODE_CHANNEL === "string" ? OPENCODE_CHANNEL : "local"
 const artifact = typeof OPENCODE_ARTIFACT === "string" ? OPENCODE_ARTIFACT : "cli"
