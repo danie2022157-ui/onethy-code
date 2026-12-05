@@ -56,7 +56,7 @@ jobs:
           $windowsApps = Join-Path $env:LOCALAPPDATA "Microsoft/WindowsApps"
           try {
             New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA | Out-Null
-            & ./install.ps1
+            & ./install.ps1 -SkipDesktop
             if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "Installer returned $LASTEXITCODE" }
             foreach ($name in @("onethy.cmd", "onethy-code.cmd", "omni.cmd", "omnicode.cmd", "onethy.ps1", "onethy-config.json")) {
               if (-not (Test-Path -LiteralPath (Join-Path $windowsApps $name) -PathType Leaf)) {

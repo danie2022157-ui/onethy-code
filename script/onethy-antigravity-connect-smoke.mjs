@@ -4,7 +4,7 @@
  * /connect. No Google login, tokens, API calls or user data are used.
  */
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -15,11 +15,16 @@ const env = {
   ...process.env,
   ONETHY_ACTIVE: "1",
   OMNICODE_ACTIVE: "1",
+  ONETHY_ANTIGRAVITY_AUTH: "1",
   OPENCODE_CHANNEL: "local",
   XDG_CONFIG_HOME: path.join(sandbox, "config"),
   XDG_STATE_HOME: path.join(sandbox, "state"),
   XDG_CACHE_HOME: path.join(sandbox, "cache"),
   XDG_DATA_HOME: path.join(sandbox, "data"),
+  OMNICODE_CONFIG_DIR: path.join(sandbox, "config"),
+  OMNICODE_STATE_DIR: path.join(sandbox, "state"),
+  OMNICODE_CACHE_DIR: path.join(sandbox, "cache"),
+  OMNICODE_DATA_DIR: path.join(sandbox, "data"),
 }
 
 function command(args, timeout = 240_000) {
@@ -39,16 +44,22 @@ try {
   if (!Array.isArray(items)) throw new Error("Expected integration list from API")
   const google = items.find((item) => item.id === "google")
   const methods = google?.methods ?? []
-  if (!methods.some((method) => method.type === "oauth" && method.id === "antigravity-oauth")) {
+  const antigravityMethods = methods.filter(
+    (method) => method.type === "oauth" && typeof method.id === "string" && method.id.startsWith("antigravity-"),
+  )
+  if (antigravityMethods.length === 0) {
     const check = command(["plugin", "check"], 60_000)
     const all = command(["plugin", "list", "--builtin"], 60_000)
     const location = new URLSearchParams({ "location[directory]": root }).toString()
     const scoped = command(["api", "get", "/api/plugin?" + location], 60_000)
     const native = command(["api", "get", "/api/integration?" + location], 60_000)
     const serverInfo = command(["api", "get", "/api/info"], 60_000)
-    const files = readdirSync(path.join(sandbox, "data"), { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile() && entry.name.endsWith(".log"))
-      .slice(-5)
+    const dataDir = path.join(sandbox, "data")
+    const files = existsSync(dataDir)
+      ? readdirSync(dataDir, { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile() && entry.name.endsWith(".log"))
+          .slice(-5)
+      : []
     const logTail = files.flatMap((entry) => {
       const body = readFileSync(path.join(entry.parentPath, entry.name), "utf8")
       return body.split("\n").filter((line) => /onethycode native authentication source|opencode-antigravity-auth|failed to load plugin|pluginmodule|npm\.add/i.test(line)).slice(-35)
@@ -72,7 +83,7 @@ try {
       "Methods: " + JSON.stringify(methods.map((item) => ({ id: item.id, type: item.type }))) +
       "\nPlugin diagnostics:\n" + diagnostics)
   }
-  console.log("PASS: /connect -> Google -> OAuth with Google (Antigravity) registered")
+  console.log("PASS: /connect -> Google -> Antigravity OAuth registered:", antigravityMethods.map((item) => item.id).join(", "))
 } finally {
   command(["service", "stop"], 30_000)
   rmSync(sandbox, { recursive: true, force: true })

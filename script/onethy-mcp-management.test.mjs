@@ -59,14 +59,22 @@ test("restoring one MCP never replaces unrelated customized MCPs", async () => {
   }
 })
 
-test("MCP deletion refuses symlinked bundles", async () => {
+test("MCP deletion refuses symlinked bundles", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "onethy-mcp-links-"))
   try {
     const external = join(root, "external.json")
     await writeFile(external, '{"mcpServers":{"onethy-git":{"disabled":true}}}')
     const file = bundlePath(root)
     await mkdir(dirname(file), { recursive: true })
-    await symlink(external, file, "file")
+    try {
+      await symlink(external, file, "file")
+    } catch (err) {
+      if (process.platform === "win32" && err && typeof err === "object" && err.code === "EPERM") {
+        t.skip("Creating file symlinks on Windows requires elevated privileges or Developer Mode")
+        return
+      }
+      throw err
+    }
     await assert.rejects(removeNativeMCP(root, "onethy-git"), /symlink/)
     await assert.rejects(restoreNativeMCP(root, "onethy-git"), /symlink/)
     assert.ok((await stat(external)).isFile())

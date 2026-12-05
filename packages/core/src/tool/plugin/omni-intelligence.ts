@@ -73,7 +73,7 @@ export const Plugin = {
       const rows = yield* Effect.forEach(selected, (session) =>
         sessions.messages({ sessionID: session.id, limit, order: "desc" }).pipe(
           Effect.map((messages) => ({ session, messages })),
-          Effect.catch(() => Effect.succeed({ session, messages: [] as SessionMessage.Info[] })),
+          Effect.orElseSucceed(() => ({ session, messages: [] as SessionMessage.Info[] })),
         ), { concurrency: 4 })
       return rows
     })

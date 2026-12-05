@@ -10,5 +10,7 @@ export function nativeAntigravityMissing(
   if (integration.id !== "google") return false
   if (env.ONETHY_ACTIVE !== "1" && env.OMNICODE_ACTIVE !== "1") return false
   if (env.ONETHY_ANTIGRAVITY_AUTH === "0") return false
-  return !integration.methods.some((method) => method.type === "oauth" && method.id === "antigravity-oauth")
+  return !integration.methods.some(
+    (method) => method.type === "oauth" && typeof method.id === "string" && method.id.startsWith("antigravity-"),
+  )
 }
