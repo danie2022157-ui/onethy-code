@@ -44,7 +44,8 @@ const setup: Plugin.MainSetup = (ctx) => {
 
   // The host withdraws the Ipc before this runs, so windows hear nothing; they suspend on the Ipc going away.
   ctx.onCleanup(async () => {
-    if (loaded.pane) await (await loaded.pane).dispose()
+    const pane = await loaded.pane?.catch(() => undefined)
+    if (pane) await pane.dispose()
   })
 }
 

@@ -97,21 +97,41 @@ const Handlers = Runtime.handlers(Commands, {
   serve: () => import("./commands/handlers/serve"),
 })
 
+function isBrokenPipe(cause: unknown): boolean {
+  if (typeof cause !== "object" || cause === null) return false
+
+  if ("code" in cause && cause.code === "EPIPE") return true
+
+  if ("cause" in cause) return isBrokenPipe(cause.cause)
+
+  return false
+}
+
 Effect.gen(function* () {
   yield* Heap.listen
   yield* CpuProfile.listen
   yield* ShutdownDeadline.install()
   const runFork = Effect.runForkWith(yield* Effect.context<never>())
+  const onPipeError = (error: Error) => {
+    if (isBrokenPipe(error)) return
+    throw error
+  }
   const uncaughtException = (cause: Error, origin: "uncaughtException" | "unhandledRejection") => {
+    if (isBrokenPipe(cause)) return
     runFork(Effect.logError("uncaught exception", { cause, origin }))
   }
   const unhandledRejection = (cause: unknown) => {
+    if (isBrokenPipe(cause)) return
     runFork(Effect.logError("unhandled rejection", { cause }))
   }
+  process.stdout.on("error", onPipeError)
+  process.stderr.on("error", onPipeError)
   process.on("uncaughtException", uncaughtException)
   process.on("unhandledRejection", unhandledRejection)
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
+      process.stdout.off("error", onPipeError)
+      process.stderr.off("error", onPipeError)
       process.off("uncaughtException", uncaughtException)
       process.off("unhandledRejection", unhandledRejection)
     }),

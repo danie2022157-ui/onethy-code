@@ -4,7 +4,7 @@ import { Service, type Info } from "@opencode/client/effect/service"
 import { Global } from "@opencode/util/global"
 import { OPENCODE_VERSION } from "../src/version"
 import { expect, test } from "bun:test"
-import { Deferred, Effect, FileSystem, Schedule, Schema } from "effect"
+import { Deferred, Effect, FileSystem, PlatformError, Schedule, Schema } from "effect"
 import { NetAddress } from "effect/net"
 import { TestClock } from "effect/testing"
 import fs from "node:fs/promises"
@@ -15,6 +15,7 @@ import { AppProcess } from "@opencode/util/process"
 import { PortOwner } from "../src/services/port-owner"
 import { ServiceConfig } from "../src/services/service-config"
 import { ServiceRegistration } from "../src/services/service-registration"
+import { writeFileAtomic } from "../src/services/write-file-atomic"
 import { isolatedEnv, transpilerCache } from "./fixture/environment"
 import { testEffect } from "../../core/test/lib/effect"
 
@@ -25,6 +26,7 @@ test("managed service ports are stable per installation channel", () => {
   expect(ServiceConfig.defaultPort("dev", "linux")).toBe(0xc0de)
   expect(ServiceConfig.defaultPort("beta", "linux")).toBe(0xc0de)
   expect(ServiceConfig.defaultPort("next", "linux")).toBe(0xc0de)
+  expect(ServiceConfig.defaultPort("prod", "linux")).toBe(0xc0de)
   expect(ServiceConfig.defaultPort("local", "linux")).toBe(0xc0df)
   expect(ServiceConfig.defaultPort("latest", "darwin")).toBe(0xc0de)
   expect(ServiceConfig.defaultPort("preview-a", "linux")).toBe(ServiceConfig.defaultPort("preview-a", "linux"))
@@ -34,6 +36,7 @@ test("managed service ports are stable per installation channel", () => {
 test("managed service ports on Windows stay below the ranges Windows and WSL reserve", () => {
   expect(ServiceConfig.defaultPort("latest", "win32")).toBe(0x70de)
   expect(ServiceConfig.defaultPort("dev", "win32")).toBe(0x70de)
+  expect(ServiceConfig.defaultPort("prod", "win32")).toBe(0x70de)
   expect(ServiceConfig.defaultPort("local", "win32")).toBe(0x70df)
   const ports = Array.from({ length: 200 }, (_, index) => ({
     windows: ServiceConfig.defaultPort(`preview-${index}`, "win32"),
@@ -266,6 +269,7 @@ test("service filenames share release channels and identify preview channels", (
   expect(ServiceConfig.filename("dev")).toBe("service.json")
   expect(ServiceConfig.filename("beta")).toBe("service.json")
   expect(ServiceConfig.filename("next")).toBe("service.json")
+  expect(ServiceConfig.filename("prod")).toBe("service.json")
   expect(ServiceConfig.filename("local")).toBe("service-local.json")
   expect(ServiceConfig.filename("preview-a")).toBe("service-preview-a.json")
   expect(ServiceConfig.filename("preview/a")).toBe("service-preview-a.json")
@@ -784,6 +788,62 @@ test("a failed service stays registered and owns the selected port until stopped
     await fs.rm(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test("writeFileAtomic retries transient EPERM rename locks and cleans up temp files on fatal failure", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "opencode-atomic-write-"))
+  const target = path.join(root, "service-local.json")
+  const temp = target + ".retry.tmp"
+
+  const fsFail = (tag: "PermissionDenied" | "Unknown", code: string, method: string, file: string) =>
+    PlatformError.systemError({
+      _tag: tag,
+      module: "FileSystem",
+      method,
+      pathOrDescriptor: file,
+      cause: Object.assign(new Error(code), { code }),
+    })
+
+  const tryFs = <A>(method: string, file: string, run: () => Promise<A>) =>
+    Effect.tryPromise({
+      try: run,
+      catch: (cause) =>
+        PlatformError.systemError({ _tag: "Unknown", module: "FileSystem", method, pathOrDescriptor: file, cause }),
+    })
+
+  try {
+    let attempts = 0
+    const flakyLayer = FileSystem.layerNoop({
+      makeDirectory: () => Effect.void,
+      writeFileString: (file, data) => tryFs("writeFileString", file, () => fs.writeFile(file, data, "utf8")),
+      remove: (file) => tryFs("remove", file, () => fs.rm(file, { force: true })),
+      rename: (from, to) =>
+        Effect.suspend(() => {
+          attempts += 1
+          if (attempts < 3) return Effect.fail(fsFail("PermissionDenied", "EPERM", "rename", to))
+          return tryFs("rename", to, () => fs.rename(from, to))
+        }),
+    })
+
+    await Effect.runPromise(writeFileAtomic(target, temp, '{"ok":true}\n').pipe(Effect.provide(flakyLayer)))
+    expect(attempts).toBe(3)
+    expect(await Bun.file(target).text()).toBe('{"ok":true}\n')
+    expect(await Bun.file(temp).exists()).toBe(false)
+
+    const brokenLayer = FileSystem.layerNoop({
+      makeDirectory: () => Effect.void,
+      writeFileString: (file, data) => tryFs("writeFileString", file, () => fs.writeFile(file, data, "utf8")),
+      remove: (file) => tryFs("remove", file, () => fs.rm(file, { force: true })),
+      rename: (_from, to) => Effect.fail(fsFail("Unknown", "EIO", "rename", to)),
+    })
+
+    await expect(
+      Effect.runPromise(writeFileAtomic(target, temp, '{"ok":false}\n').pipe(Effect.provide(brokenLayer))),
+    ).rejects.toThrow()
+    expect(await Bun.file(temp).exists()).toBe(false)
+  } finally {
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})
 
 async function waitForInfo(file: string, accept: (info: Info) => boolean = () => true) {
   for (let attempt = 0; attempt < 400; attempt++) {

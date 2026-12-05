@@ -60,8 +60,10 @@ export default defineConfig(async ({ command }) => {
         minify: command === "build",
         rolldownOptions: {
           input: { index: "src/main/index.ts" },
-          // Keep this identical to electron-vite's Node 20.11+ shim. Its regex insertion can
-          // corrupt bundled TypeScript, while an output banner places the shim safely.
+          // Keep CommonJS shims scoped with `var` in the output banner so bundled CJS interop
+          // (such as `@effect/platform-node`'s `var require = createRequire(...)`) never collides
+          // in ESM with `SyntaxError: Identifier 'require' has already been declared`, and disable
+          // `electron-vite`'s regex-based `vite:esm-shim` plugin below.
           output: {
             format: "es",
             // DesktopPaths resolves resources from the main output directory,
@@ -70,9 +72,9 @@ export default defineConfig(async ({ command }) => {
             banner: `
 // -- CommonJS Shims --
 import __cjs_mod__ from 'node:module';
-const __filename = import.meta.filename;
-const __dirname = import.meta.dirname;
-const require = __cjs_mod__.createRequire(import.meta.url);
+var __filename = import.meta.filename;
+var __dirname = import.meta.dirname;
+var require = __cjs_mod__.createRequire(import.meta.url);
 `,
           },
         },
@@ -90,6 +92,13 @@ const require = __cjs_mod__.createRequire(import.meta.url);
             if (s === "@lydell/node-pty") return nodePtyPkg
 
             return undefined
+          },
+        },
+        {
+          name: "opencode:disable-electron-vite-esm-shim",
+          configResolved(config) {
+            const shim = config.plugins.find((plugin) => plugin.name === "vite:esm-shim")
+            if (shim) shim.renderChunk = undefined
           },
         },
       ],

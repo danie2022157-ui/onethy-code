@@ -123,6 +123,13 @@ test("bundles one Effect runtime and Drizzle while keeping native dependencies e
     expect(imports).not.toContain(`@lydell/node-pty-${process.platform}-${process.arch}`)
     expect(modules.some((id) => id.includes("/node_modules/msgpackr"))).toBe(false)
     expect(chunks.some((chunk) => chunk.code.includes("msgpackr"))).toBe(false)
+
+    // Bundled CJS dependencies (such as @effect/platform-node's http helper) emit top-level `var require`.
+    // The CommonJS shim banner must also use `var` and `vite:esm-shim` must stay disabled so ESM evaluation
+    // never throws `SyntaxError: Identifier 'require' has already been declared`.
+    for (const chunk of chunks) {
+      expect(chunk.code).not.toMatch(/^\s*(const|let)\s+(require|__filename|__dirname)\s*=/m)
+    }
   } finally {
     delete process.env.OPENCODE_TARGET
 
