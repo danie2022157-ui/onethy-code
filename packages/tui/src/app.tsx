@@ -67,6 +67,7 @@ import { useConnected } from "./component/use-connected"
 import { DialogMcp } from "./component/dialog-mcp"
 import { DialogUsage } from "./component/usage"
 import { DialogStatus } from "./component/dialog-status"
+import { DialogGit } from "./component/dialog-git"
 import { DialogConfig } from "./component/dialog-config"
 import { DialogDebug } from "./component/dialog-debug"
 import { DialogLogs } from "./component/dialog-logs"
@@ -1295,6 +1296,15 @@ function App() {
         slash: { name: "status" },
         run: () => {
           dialog.replace(() => <DialogStatus />)
+        },
+        category: "System",
+      },
+      {
+        name: "opencode.git",
+        title: "Git Manager",
+        slash: { name: "git", aliases: ["vcs"] },
+        run: () => {
+          dialog.replace(() => <DialogGit />)
         },
         category: "System",
       },
