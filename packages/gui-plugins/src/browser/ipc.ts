@@ -1,6 +1,7 @@
 import { Browser } from "@opencode/plugin-browser/rpc"
 import { Schema } from "effect"
 import { Ipc } from "@opencode/plugin/gui"
+import { RecordedStep } from "./flow-recorder"
 
 const text = (maximum: number) => Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(maximum))
 
@@ -62,9 +63,103 @@ export const PaneEvent = Schema.Union([
     shift: Schema.Boolean,
     alt: Schema.Boolean,
   }),
+  // Antigravity co-pilot status, inline approval prompts, human handoffs, and recent action timeline.
+  Schema.Struct({
+    type: Schema.Literal("copilot"),
+    tabID: Schema.optionalKey(Browser.TabID),
+    controlMode: Schema.Literals(["idle", "agent", "paused", "handoff", "readonly"]),
+    action: Schema.optionalKey(
+      Schema.Struct({
+        id: Schema.String,
+        method: Schema.String,
+        label: Schema.String,
+        status: Schema.Literals(["running", "done", "error"]),
+        timestamp: Schema.Finite,
+        thumbnail: Schema.optionalKey(Schema.String),
+      }),
+    ),
+    approval: Schema.optionalKey(
+      Schema.NullOr(
+        Schema.Struct({
+          id: Schema.String,
+          tabID: Browser.TabID,
+          origin: Schema.String,
+          actionType: Schema.String,
+          detail: Schema.String,
+          kind: Schema.Literals(["origin", "permission"]),
+          permission: Schema.optionalKey(Schema.String),
+        }),
+      ),
+    ),
+    handoff: Schema.optionalKey(
+      Schema.NullOr(
+        Schema.Struct({
+          id: Schema.String,
+          tabID: Browser.TabID,
+          reason: Schema.Literals(["login", "captcha", "payment", "manual"]),
+          message: Schema.String,
+        }),
+      ),
+    ),
+  }),
+  // Find-in-page match progress for a tab.
+  Schema.Struct({
+    type: Schema.Literal("find"),
+    tabID: Browser.TabID,
+    activeMatchOrdinal: Schema.Int,
+    matches: Schema.Int,
+  }),
+  // Download item updates reported from Electron's session.
+  Schema.Struct({
+    type: Schema.Literal("download"),
+    tabID: Browser.TabID,
+    id: Schema.String,
+    filename: Schema.String,
+    url: Schema.String,
+    receivedBytes: Schema.Finite,
+    totalBytes: Schema.Finite,
+    state: Schema.Literals(["progressing", "completed", "cancelled", "interrupted"]),
+    savePath: Schema.optionalKey(Schema.String),
+  }),
+  // JavaScript alert/confirm/prompt open/close state for inline UI resolution.
+  Schema.Struct({
+    type: Schema.Literal("dialog"),
+    tabID: Browser.TabID,
+    dialog: Schema.NullOr(
+      Schema.Struct({
+        type: Schema.Literals(["alert", "confirm", "prompt", "beforeunload"]),
+        message: Schema.String,
+        defaultValue: Schema.String,
+      }),
+    ),
+  }),
+  // Per-tab page health counters (console/network errors).
+  Schema.Struct({
+    type: Schema.Literal("health"),
+    tabID: Browser.TabID,
+    consoleErrors: Schema.Int,
+    networkErrors: Schema.Int,
+    lastError: Schema.optionalKey(Schema.String),
+  }),
+  // Flow recorder status and recorded steps.
+  Schema.Struct({
+    type: Schema.Literal("record"),
+    tabID: Browser.TabID,
+    recording: Schema.Boolean,
+    step: Schema.optionalKey(RecordedStep),
+  }),
 ])
 
 export type PaneEvent = typeof PaneEvent.Type
+
+export const CopilotEvent = Schema.Struct({
+  id: Schema.String,
+  method: Schema.String,
+  label: Schema.String,
+  status: Schema.Literals(["running", "done", "error"]),
+  timestamp: Schema.Finite,
+  thumbnail: Schema.optionalKey(Schema.String),
+})
 
 /**
  * The native browser pane in the main process. A binding is one registration of a session's pane
@@ -100,6 +195,138 @@ export const BrowserPane = Ipc.define({
     },
     // Deletes the cookies the page's address can read and its origin's stored data, then reloads the page.
     clearSite: { input: Schema.Struct({ binding, tabID: Browser.TabID }) },
+    control: {
+      input: Schema.Struct({
+        binding,
+        tabID: Browser.TabID,
+        mode: Schema.Literals(["pause", "resume", "readonly", "writable"]),
+      }),
+    },
+    resolveApproval: {
+      input: Schema.Struct({
+        binding,
+        id: Schema.String,
+        decision: Schema.Literals(["once", "always", "deny"]),
+      }),
+    },
+    resolveHandoff: {
+      input: Schema.Struct({
+        binding,
+        id: Schema.String,
+        note: Schema.optionalKey(Schema.String),
+      }),
+    },
+    openIncognito: {
+      input: Schema.Struct({
+        binding,
+        url: Schema.optionalKey(Schema.String),
+      }),
+    },
+    profiles: {
+      input: Schema.Struct({
+        binding,
+        action: Schema.Literals(["list", "select", "create", "delete"]),
+        id: Schema.optionalKey(Schema.String),
+        name: Schema.optionalKey(Schema.String),
+      }),
+      output: Schema.Struct({
+        activeProfileID: Schema.String,
+        profiles: Schema.Array(
+          Schema.Struct({
+            id: Schema.String,
+            name: Schema.String,
+            partition: Schema.String,
+          }),
+        ),
+      }),
+    },
+    devtools: {
+      input: Schema.Struct({
+        binding,
+        tabID: Browser.TabID,
+        action: Schema.Literals(["toggle", "open", "close"]),
+      }),
+    },
+    inspectData: {
+      input: Schema.Struct({
+        binding,
+        tabID: Browser.TabID,
+        kind: Schema.Literals(["console", "network", "storage"]),
+      }),
+      output: Schema.Struct({ data: Schema.Json }),
+    },
+    findInPage: {
+      input: Schema.Struct({
+        binding,
+        tabID: Browser.TabID,
+        text: Schema.String,
+        forward: Schema.optionalKey(Schema.Boolean),
+        findNext: Schema.optionalKey(Schema.Boolean),
+        stop: Schema.optionalKey(Schema.Boolean),
+      }),
+    },
+    openDownload: {
+      input: Schema.Struct({
+        binding,
+        path: Schema.String,
+        action: Schema.Literals(["open", "reveal"]),
+      }),
+    },
+    networkDetail: {
+      input: Schema.Struct({
+        binding,
+        tabID: Browser.TabID,
+        requestID: Schema.String,
+      }),
+      output: Schema.Struct({ data: Schema.Json }),
+    },
+    errorSnapshot: {
+      input: Schema.Struct({
+        binding,
+        tabID: Browser.TabID,
+      }),
+      output: Schema.Struct({ summary: Schema.String }),
+    },
+    throttle: {
+      input: Schema.Struct({
+        binding,
+        tabID: Browser.TabID,
+        preset: Schema.Literals(["online", "fast3g", "slow3g", "offline"]),
+      }),
+    },
+    bookmarks: {
+      input: Schema.Struct({
+        binding,
+        action: Schema.Literals(["list", "toggle", "remove"]),
+        url: Schema.optionalKey(Schema.String),
+        title: Schema.optionalKey(Schema.String),
+        id: Schema.optionalKey(Schema.String),
+      }),
+      output: Schema.Struct({
+        items: Schema.Array(
+          Schema.Struct({
+            id: Schema.String,
+            url: Schema.String,
+            title: Schema.String,
+            scope: Schema.String,
+          }),
+        ),
+        ports: Schema.Array(
+          Schema.Struct({
+            port: Schema.Int,
+            url: Schema.String,
+            label: Schema.String,
+          }),
+        ),
+      }),
+    },
+    record: {
+      input: Schema.Struct({
+        binding,
+        tabID: Browser.TabID,
+        action: Schema.Literals(["start", "stop", "clear"]),
+      }),
+    },
     close: { input: Schema.Struct({ binding }) },
   },
   events: {

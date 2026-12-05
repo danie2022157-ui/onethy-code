@@ -1,3 +1,4 @@
+import { useNavigate } from "@solidjs/router"
 import { onCleanup, onMount, Show, startTransition, Suspense, type ParentProps } from "solid-js"
 import { createMediaQuery } from "@solid-primitives/media"
 import { useDialog } from "@opencode/ui/context/dialog"
@@ -38,6 +39,7 @@ export default function Layout(props: ParentProps) {
 function ShellContent(props: ParentProps) {
   useWorkbenchCommands()
   const settings = useSettingsSurface()
+  const navigate = useNavigate()
   const preferences = useSettings()
   const command = useCommand()
   const language = useLanguage()
@@ -52,7 +54,7 @@ function ShellContent(props: ParentProps) {
   onMount(() => {
     const unregister = workbench.registerAuxHandlers({
       openFile: (path, line) => agentsWindow.openAuxFile(path, line),
-      openDiff: () => agentsWindow.openAuxTab("changes"),
+      openDiff: () => navigate("/git"),
     })
     onCleanup(unregister)
   })

@@ -56,6 +56,30 @@ test("network lifecycle and RPC version are explicit", () => {
   expect(() =>
     Schema.decodeUnknownSync(Browser.Control)({ type: "attached", connectionID: "old-client", version: 2 }),
   ).toThrow()
+  expect(() =>
+    Schema.decodeUnknownSync(Browser.Control)({ type: "attached", connectionID: "future-client", version: 6 }),
+  ).toThrow()
+  expect(Schema.decodeUnknownSync(Browser.Control)({ type: "attached", connectionID: "v4-client", version: 4 })).toEqual({
+    type: "attached",
+    connectionID: "v4-client",
+    version: 4,
+  })
+  expect(Schema.decodeUnknownSync(Browser.Control)({ type: "attached", connectionID: "new-client", version: 5 })).toEqual(
+    { type: "attached", connectionID: "new-client", version: 5 },
+  )
+  expect(Schema.decodeUnknownSync(Browser.Action)({ type: "viewport.set", tabID, width: 390, height: 844 })).toMatchObject({
+    type: "viewport.set",
+    width: 390,
+    height: 844,
+  })
+  expect(
+    Schema.decodeUnknownSync(Browser.Action)({
+      type: "handoff.request",
+      tabID,
+      reason: "login",
+      message: "Sign in to continue",
+    }),
+  ).toMatchObject({ type: "handoff.request", reason: "login" })
   expect(Schema.decodeUnknownSync(Browser.Definition.methods.attach.output)("replaced")).toBe("replaced")
 })
 

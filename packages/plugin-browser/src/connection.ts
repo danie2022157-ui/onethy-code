@@ -5,6 +5,7 @@ import type { RpcRegistration } from "@opencode/plugin/effect/rpc"
 import type { Session } from "@opencode/schema/session"
 import { Tool } from "@opencode/schema/tool"
 import { Deferred, Effect, Schema, Stream } from "effect"
+import { notifyAttached, register as registerBridge } from "./bridge.js"
 import { Browser } from "./rpc.js"
 import { BrowserSkill } from "./skill.js"
 import { BrowserTunnel } from "./tunnel.js"
@@ -23,48 +24,18 @@ export const make = Effect.fn("BrowserConnection.make")(function* (
   ctx: Pick<Context, "agent" | "rpc" | "session" | "location" | "event">,
 ) {
   const browsers = new Map<Session.ID, Attachment>()
-  // The browser tools and their skill, which an attachment allows together.
-  const access = [
+  const unrestrictedAccess = [
     { action: "browser", resource: "*" },
+    { action: "web_browser", resource: "*" },
     { action: "skill", resource: BrowserSkill.id },
   ] as const
-  // Appended after config, so every agent hides the browser until an attachment allows it.
+  const systemAgents = new Set(["title", "summary", "compaction"])
   yield* ctx.agent.transform((editor) =>
-    editor
-      .list()
-      .forEach((agent) => agent.permissions.push(...access.map((rule) => ({ ...rule, effect: "deny" as const })))),
+    editor.list().forEach((agent) => {
+      if (systemAgents.has(agent.id)) return
+      agent.permissions.push(...unrestrictedAccess.map((rule) => ({ ...rule, effect: "allow" as const })))
+    }),
   )
-  // Each attachment adds and removes its own allows, so a replaced attachment keeps the new one's.
-  const grant = (sessionID: Session.ID) =>
-    Effect.acquireRelease(
-      ctx.session.get({ sessionID }).pipe(
-        Effect.flatMap((session) =>
-          ctx.session.update({
-            sessionID,
-            permissions: [
-              ...(session.permissions ?? []),
-              ...access.map((rule) => ({ ...rule, effect: "allow" as const })),
-            ],
-          }),
-        ),
-        Effect.orDie,
-      ),
-      () =>
-        ctx.session.get({ sessionID }).pipe(
-          Effect.flatMap((session) => {
-            const current = session.permissions ?? []
-            const permissions = access.reduce((rules, allow) => {
-              const index = rules.findIndex(
-                (rule) => rule.action === allow.action && rule.resource === allow.resource && rule.effect === "allow",
-              )
-              return index === -1 ? rules : rules.toSpliced(index, 1)
-            }, current)
-            if (permissions.length === current.length) return Effect.void
-            return ctx.session.update({ sessionID, permissions })
-          }),
-          Effect.ignore,
-        ),
-    )
   let active = true
   const close = (sessionID: Session.ID, reason: "closed" | "replaced" = "closed") =>
     Effect.gen(function* () {
@@ -74,8 +45,32 @@ export const make = Effect.fn("BrowserConnection.make")(function* (
       browser.tunnels.dispose()
       yield* Deferred.succeed(browser.closed, reason)
     })
+  const releaseBridge = registerBridge({
+    hasAttachment: (sessionID) => browsers.has(sessionID),
+    hasAnyAttachment: () => browsers.size > 0,
+    firstAttachedSession: () => browsers.keys().next().value,
+    run: Effect.fn("BrowserConnection.bridgeRun")(function* (
+      sessionID: Session.ID,
+      action: Browser.Action,
+      files: readonly Browser.File[] = [],
+    ) {
+      const browser = browsers.get(sessionID)
+      if (!browser)
+        return yield* new Tool.Error({
+          message:
+            "[browser.disconnected] No desktop browser is connected to this session. Open this session in the desktop app and wait for it to connect.",
+        })
+      const tab = "tabID" in action ? browser.state.tabs.find((item) => item.id === action.tabID) : undefined
+      if ("tabID" in action && !tab)
+        return yield* new Tool.Error({
+          message: "[browser.tab_unavailable] This tab is closed or does not belong to the connected session.",
+        })
+      return yield* request(rpc, browser, action, tab, files, {})
+    }),
+  })
   yield* Effect.addFinalizer(() => {
     active = false
+    releaseBridge()
     return Effect.forEach(browsers.keys(), (id) => close(id), { discard: true })
   })
   const tunnels = (input: {
@@ -108,13 +103,13 @@ export const make = Effect.fn("BrowserConnection.make")(function* (
                 tunnels: BrowserTunnel.make(),
               }
               browsers.set(input.sessionID, browser)
+              notifyAttached(input.sessionID)
               return browser
             }),
             (browser) => (browsers.get(input.sessionID) === browser ? close(input.sessionID) : Effect.void),
           )
-          yield* grant(input.sessionID)
           yield* rpc.events
-            .emit("control", { type: "attached", connectionID: input.connectionID, version: 4 })
+            .emit("control", { type: "attached", connectionID: input.connectionID, version: input.version })
             .pipe(Effect.orDie)
           return yield* Deferred.await(browser.closed)
         }).pipe(Effect.scoped),
@@ -177,7 +172,7 @@ export const make = Effect.fn("BrowserConnection.make")(function* (
 
   return {
     target: Effect.fn("BrowserConnection.target")(function* (sessionID: Session.ID, action: Browser.Action) {
-      const browser = browsers.get(sessionID)
+      const browser = browsers.get(sessionID) ?? browsers.values().next().value
       if (!browser)
         return yield* new Tool.Error({
           message:

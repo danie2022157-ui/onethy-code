@@ -85,11 +85,11 @@ export function useWorkbenchCommands() {
     },
     {
       id: "workbench.activity.git",
-      title: tr("Open Changes & Git Panel", "Abrir Painel de Alterações & Git"),
+      title: tr("Open Git Manager", "Abrir Gerenciador Git"),
       category: "IDE",
       keybind: "shift+mod+g",
       slash: "git",
-      onSelect: () => agentsWindow.openAuxTab("changes"),
+      onSelect: () => navigate("/git"),
     },
     {
       id: "workbench.aux.browser",
@@ -97,7 +97,16 @@ export function useWorkbenchCommands() {
       category: "IDE",
       keybind: "shift+mod+b",
       slash: "browser",
-      onSelect: () => agentsWindow.openAuxTab("browser"),
+      onSelect: () => {
+        if (command.options.some((item) => item.id === "browser.open" && !item.disabled)) {
+          if (agentsWindow.auxOpen() && agentsWindow.auxActiveTab() === "browser") {
+            agentsWindow.setAuxOpen(false)
+          }
+          command.trigger("browser.open")
+          return
+        }
+        agentsWindow.openAuxTab("browser")
+      },
     },
     {
       id: "workbench.automations",
@@ -105,12 +114,6 @@ export function useWorkbenchCommands() {
       category: "OnethyCode",
       slash: "automations",
       onSelect: () => navigate("/automations"),
-    },
-    {
-      id: "workbench.git.view",
-      title: tr("Open Full Git Manager (/git)", "Abrir Gerenciador Git Completo (/git)"),
-      category: "OnethyCode",
-      onSelect: () => navigate("/git"),
     },
     {
       id: "workbench.customizations.overview",

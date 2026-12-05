@@ -1,3 +1,4 @@
+import { useLocation, useNavigate } from "@solidjs/router"
 import { createMemo, For, Match, Show, Switch } from "solid-js"
 import { createStore } from "solid-js/store"
 import { getFilename } from "@opencode/util/path"
@@ -7,21 +8,20 @@ import { ResizeHandle } from "@opencode/ui/resize-handle"
 import { Tooltip } from "@opencode/ui/tooltip"
 import { useOnethyI18n } from "@/runtime/i18n/onethy"
 import { usePlatform } from "@/runtime/platform/platform"
+import { useCommand } from "@/shell/commands/command"
 import { ExplorerPanel } from "@/workbench/panels/explorer-panel"
 import { SearchPanel } from "@/workbench/panels/search-panel"
-import { GitPanel } from "@/workbench/panels/git-panel"
 import { TerminalTab } from "@/workbench/bottom/terminal-tab"
 import { OutputTab } from "@/workbench/bottom/output-tab"
 import { ProblemsTab } from "@/workbench/bottom/problems-tab"
 import { LogsTab } from "@/workbench/bottom/logs-tab"
-import { LogsStreamIcon, SearchCodeIcon, TerminalPromptIcon } from "@/workbench/icons"
+import { GitBranchIcon, LogsStreamIcon, SearchCodeIcon, TerminalPromptIcon } from "@/workbench/icons"
 import { useWorkbench } from "@/workbench/state"
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
   BrowserGlobeIcon,
   CloseXIcon,
-  DiffChangesIcon,
   ExternalOpenIcon,
   FilesDocIcon,
   MaximizeExpandIcon,
@@ -37,26 +37,43 @@ import {
   type BuiltinAuxTabId,
 } from "./state"
 
+function canOpenNativeBrowser(command: ReturnType<typeof useCommand>) {
+  return command.options.some((item) => item.id === "browser.open" && !item.disabled)
+}
+
 export function AgentsQuickRail() {
   const agentsWindow = useAgentsWindow()
+  const command = useCommand()
+  const navigate = useNavigate()
+  const location = useLocation()
   const { tr } = useOnethyI18n()
 
   const active = (tab: BuiltinAuxTabId) => agentsWindow.auxOpen() && agentsWindow.auxActiveTab() === tab
+  const openBrowser = () => {
+    if (canOpenNativeBrowser(command)) {
+      if (agentsWindow.auxOpen() && agentsWindow.auxActiveTab() === "browser") {
+        agentsWindow.setAuxOpen(false)
+      }
+      command.trigger("browser.open")
+      return
+    }
+    agentsWindow.toggleAuxTab("browser")
+  }
 
   return (
     <div
       data-slot="agents-quick-rail"
       aria-label={tr("Workspace tools", "Ferramentas do workspace")}
     >
-      <Tooltip placement="left" value={tr("Changes (Ctrl+Shift+G)", "Alterações (Ctrl+Shift+G)")}>
+      <Tooltip placement="left" value={tr("Git Manager (Ctrl+Shift+G)", "Gerenciador Git (Ctrl+Shift+G)")}>
         <button
           type="button"
           data-slot="agents-quick-rail-btn"
-          data-active={active("changes") ? "true" : "false"}
-          aria-label={tr("Changes", "Alterações")}
-          onClick={() => agentsWindow.toggleAuxTab("changes")}
+          data-active={location.pathname.startsWith("/git") ? "true" : "false"}
+          aria-label="Git"
+          onClick={() => navigate("/git")}
         >
-          <DiffChangesIcon size={15} />
+          <GitBranchIcon size={15} />
         </button>
       </Tooltip>
 
@@ -78,7 +95,7 @@ export function AgentsQuickRail() {
           data-slot="agents-quick-rail-btn"
           data-active={active("browser") ? "true" : "false"}
           aria-label={tr("Browser", "Navegador")}
-          onClick={() => agentsWindow.toggleAuxTab("browser")}
+          onClick={openBrowser}
         >
           <BrowserGlobeIcon size={15} />
         </button>
@@ -103,6 +120,8 @@ export function AgentsAuxPanel() {
   const agentsWindow = useAgentsWindow()
   const workbench = useWorkbench()
   const platform = usePlatform()
+  const command = useCommand()
+  const navigate = useNavigate()
   const { tr } = useOnethyI18n()
 
   const [terminalSubTab, setTerminalSubTab] = createStore<{
@@ -132,7 +151,6 @@ export function AgentsAuxPanel() {
   })
 
   const tabTitle = (tab: AuxTabId) => {
-    if (tab === "changes") return tr("Changes", "Alterações")
     if (tab === "files") return tr("Files", "Arquivos")
     if (tab === "browser") return tr("Browser", "Navegador")
     if (tab === "terminal") return tr("Terminal", "Terminal")
@@ -222,9 +240,6 @@ export function AgentsAuxPanel() {
                     }}
                   >
                     <Switch>
-                      <Match when={tab === "changes"}>
-                        <DiffChangesIcon size={13} class="shrink-0" />
-                      </Match>
                       <Match when={tab === "files"}>
                         <FilesDocIcon size={13} class="shrink-0" />
                       </Match>
@@ -272,13 +287,21 @@ export function AgentsAuxPanel() {
               </Menu.Trigger>
               <Menu.Portal>
                 <Menu.Content style={{ "min-width": "190px" }}>
-                  <Menu.Item onSelect={() => agentsWindow.openAuxTab("changes")}>
-                    <span>{tr("Changes & Git Diff", "Alterações & Diff Git")}</span>
+                  <Menu.Item onSelect={() => navigate("/git")}>
+                    <span>{tr("Git Manager (/git)", "Gerenciador Git (/git)")}</span>
                   </Menu.Item>
                   <Menu.Item onSelect={() => agentsWindow.openAuxTab("files")}>
                     <span>{tr("Files & Code Search", "Arquivos & Busca")}</span>
                   </Menu.Item>
-                  <Menu.Item onSelect={() => agentsWindow.openAuxTab("browser")}>
+                  <Menu.Item
+                    onSelect={() => {
+                      if (canOpenNativeBrowser(command)) {
+                        command.trigger("browser.open")
+                        return
+                      }
+                      agentsWindow.openAuxTab("browser")
+                    }}
+                  >
                     <span>{tr("Integrated Browser", "Navegador Integrado")}</span>
                   </Menu.Item>
                   <Menu.Item onSelect={() => agentsWindow.openAuxTab("terminal")}>
@@ -327,34 +350,6 @@ export function AgentsAuxPanel() {
         {/* Active Tab Body */}
         <div class="flex min-h-0 flex-1 flex-col overflow-hidden bg-v2-background-bg-base">
           <Switch>
-            {/* Changes / Git / Diff Viewer */}
-            <Match when={agentsWindow.auxActiveTab() === "changes"}>
-              <div class="flex min-h-0 flex-1 flex-col">
-                <div class="flex shrink-0 items-center justify-between gap-2 border-b border-v2-border-border-muted bg-v2-background-bg-deep px-3 py-1.5 text-[11.5px]">
-                  <span class="font-medium text-v2-text-text-muted">{tr("Uncommitted & Git", "Alterações & Git")}</span>
-                  <div class="flex items-center gap-1">
-                    <button
-                      type="button"
-                      class="rounded px-2 py-0.5 text-[11px] text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base"
-                      onClick={() => agentsWindow.openAuxTab("files")}
-                    >
-                      {tr("Open Files", "Arquivos")}
-                    </button>
-                    <button
-                      type="button"
-                      class="rounded px-2 py-0.5 text-[11px] text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base"
-                      onClick={() => agentsWindow.openFilesSearch()}
-                    >
-                      {tr("Search", "Buscar")}
-                    </button>
-                  </div>
-                </div>
-                <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-                  <GitPanel />
-                </div>
-              </div>
-            </Match>
-
             {/* Files Explorer + Global Code Search */}
             <Match when={agentsWindow.auxActiveTab() === "files"}>
               <div class="flex min-h-0 flex-1 flex-col">
@@ -468,11 +463,37 @@ export function AgentsAuxPanel() {
                           {tr("Integrated Workspace Preview", "Navegador Integrado do Workspace")}
                         </div>
                         <p class="max-w-[280px] text-[11.5px] text-v2-text-text-faint">
-                          {tr(
-                            "Preview local dev servers (localhost) or open documentation URLs directly beside your agent session.",
-                            "Visualize servidores locais (localhost) ou documentação diretamente ao lado da sessão do agente.",
-                          )}
+                          {platform.platform === "desktop"
+                            ? tr(
+                                "Use OnethyCode's native Chromium browser inside a session so you and the AI share live tabs.",
+                                "Use o navegador Chromium nativo do OnethyCode dentro de uma sessão para compartilhar abas ao vivo com a IA.",
+                              )
+                            : tr(
+                                "Preview local dev servers (localhost) or open documentation URLs directly beside your agent session.",
+                                "Visualize servidores locais (localhost) ou documentação diretamente ao lado da sessão do agente.",
+                              )}
                         </p>
+                        <Show when={platform.platform === "desktop"}>
+                          <Show
+                            when={canOpenNativeBrowser(command)}
+                            fallback={
+                              <span class="text-[11px] text-v2-text-text-muted">
+                                {tr("Open a session to launch the native browser.", "Abra uma sessão para iniciar o navegador nativo.")}
+                              </span>
+                            }
+                          >
+                            <button
+                              type="button"
+                              class="mt-1 rounded-md border border-v2-border-border-strong bg-v2-background-bg-layer-02 px-3 py-1.5 text-[11.5px] font-medium text-v2-text-text-base hover:bg-v2-overlay-simple-overlay-hover"
+                              onClick={() => {
+                                agentsWindow.setAuxOpen(false)
+                                command.trigger("browser.open")
+                              }}
+                            >
+                              {tr("Open Native Browser", "Abrir Navegador Nativo")}
+                            </button>
+                          </Show>
+                        </Show>
                       </div>
 
                       <div class="flex flex-wrap items-center justify-center gap-2 text-[11.5px]">

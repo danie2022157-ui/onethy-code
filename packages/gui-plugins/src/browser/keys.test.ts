@@ -103,7 +103,8 @@ test("forwards browser and shell shortcuts while leaving page editing, find, rel
     ["mod", "z", false, undefined],
     ["mod", "y", false, undefined],
     // Find, reload, history, and the pane's own picker and zoom chords.
-    ["mod", "f", true, undefined],
+    ["mod", "f", true, "f"],
+    ["mod", "f", false, "f"],
     ["mod", "g", true, undefined],
     ["mod+shift", "G", true, undefined],
     ["mod", "r", true, undefined],

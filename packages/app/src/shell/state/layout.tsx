@@ -60,6 +60,7 @@ export type LayoutRoute =
   | { type: "connect" }
   | { type: "components" }
   | { type: "automations" }
+  | { type: "git" }
   | { type: "customizations"; section: string }
   | { type: "draft"; draftID: string }
   | { type: "session"; sessionId: string; server: ServerConnection.Key }
@@ -67,7 +68,7 @@ export type LayoutRoute =
 export const currentRoute = (pathname: string, search: string): LayoutRoute => {
   const parts = pathname.split("/").filter(Boolean)
 
-  if (parts.length === 0) return { type: "home" }
+  if (parts.length === 0 || parts[0] === "index.html") return { type: "home" }
 
   if (parts[0] === "settings") return { type: "settings" }
 
@@ -76,6 +77,8 @@ export const currentRoute = (pathname: string, search: string): LayoutRoute => {
   if (parts[0] === "components") return { type: "components" }
 
   if (parts[0] === "automations") return { type: "automations" }
+
+  if (parts[0] === "git") return { type: "git" }
 
   if (parts[0] === "customizations") return { type: "customizations", section: parts[1] || "overview" }
 
@@ -95,7 +98,7 @@ export const currentRoute = (pathname: string, search: string): LayoutRoute => {
     }
   }
 
-  throw new Error("Unrecognised route!")
+  return { type: "home" }
 }
 
 export const useCurrentRoute = () => {

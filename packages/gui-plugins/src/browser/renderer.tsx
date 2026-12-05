@@ -153,6 +153,24 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
     }
   })
 
+  ctx.add(Command, (): Command | undefined => {
+    const pane = model()?.pane()
+
+    if (!pane) return undefined
+
+    return {
+      id: "find",
+      title: "Find in browser page",
+      group: ctx.t("command.category.view"),
+      bind: "mod+f",
+      scope: "#browser-panel",
+      hidden: true,
+      editable: true,
+      enabled: pane.visible() && !!pane.address(),
+      run: () => pane.openFind?.(),
+    }
+  })
+
   // Chromium's element picker chord. While the page has focus, the page claims it itself; here it covers focus elsewhere
   // in the pane. Ctrl+Shift+C copies in the terminal outside the pane.
   ctx.add(Command, (): Command | undefined => {

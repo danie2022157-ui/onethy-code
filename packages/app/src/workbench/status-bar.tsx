@@ -1,3 +1,4 @@
+import { useNavigate } from "@solidjs/router"
 import { createMemo, createResource, Show, untrack } from "solid-js"
 import { Icon } from "@opencode/ui/icon"
 import { Tooltip } from "@opencode/ui/tooltip"
@@ -24,6 +25,7 @@ import {
 } from "./icons"
 
 export function WorkbenchStatusBar() {
+  const navigate = useNavigate()
   const workbench = useWorkbench()
   const theme = useTheme()
   const dialog = useDialog()
@@ -154,7 +156,7 @@ export function WorkbenchStatusBar() {
             <button
               type="button"
               data-slot="workbench-status-item"
-              onClick={() => workbench.openActivity("git")}
+              onClick={() => navigate("/git")}
             >
               <GitBranchIcon size={12} />
               <span class="max-w-[120px] truncate">{vcsInfo()?.branch}</span>

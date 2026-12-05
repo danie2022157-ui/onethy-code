@@ -172,9 +172,13 @@ const BUILDS_OWN_URL = new Set([
 const normalize = Effect.fnUntraced(function* (catalog: Record<string, unknown>) {
   const failed: { readonly model: string; readonly issue: unknown }[] = []
   const unknown = new Set<string>()
-  const snapshots = Object.values(isV1(catalog) ? toV2(catalog) : catalog).flatMap((value) => {
-    const item = Option.getOrUndefined(decodeProvider(value))
-    if (!item) return []
+  const providers = Object.values(isV1(catalog) ? toV2(catalog) : catalog)
+  const snapshots: Snapshot[] = []
+  for (let index = 0; index < providers.length; index++) {
+    // Yield periodically so normalizing the multi-MB catalog does not block concurrent HTTP handlers.
+    if (index > 0 && index % 15 === 0) yield* Effect.yieldNow
+    const item = Option.getOrUndefined(decodeProvider(providers[index]))
+    if (!item) continue
     const providerID = Provider.ID.make(item.id)
     const sources = Object.entries(item.models).flatMap(([key, value]) => {
       const decoded = decodeModel(value)
@@ -184,11 +188,11 @@ const normalize = Effect.fnUntraced(function* (catalog: Record<string, unknown>)
       const target = model && TYPES.includes(model.type) && route(providerID, model, unknown)
       return model && target ? [{ model, route: target }] : []
     })
-    if (sources.length === 0) return []
+    if (sources.length === 0) continue
     // v2 lists APIs per model, so the provider defaults are what most of its models use. A model that
     // builds its own URL would inherit a provider baseURL, so then every model carries its own instead.
     const packageName = mostCommon(sources.map((source) => source.route.package))
-    if (!packageName) return []
+    if (!packageName) continue
     const urls = sources.map((source) => source.route.baseURL)
     const baseURL = urls.every((url) => url !== undefined) ? mostCommon(urls) : undefined
     const info = {
@@ -218,8 +222,8 @@ const normalize = Effect.fnUntraced(function* (catalog: Record<string, unknown>)
         ),
       ]
     })
-    return [{ info, models, environment: [...item.env] }]
-  })
+    snapshots.push({ info, models, environment: [...item.env] })
+  }
   if (failed.length > 0)
     yield* Effect.logWarning("Skipped models.dev models that failed to parse", {
       count: failed.length,
@@ -629,9 +633,16 @@ export const layer = (options?: Options) =>
         return catalog
       })
 
+      let refreshedSnapshot: readonly Snapshot[] | undefined
+
       const populate = Effect.gen(function* () {
         const fromFile = yield* loadFromFile
         if (fromFile) return yield* normalize(fromFile)
+        if (refreshedSnapshot) {
+          const next = refreshedSnapshot
+          refreshedSnapshot = undefined
+          return next
+        }
         const cached = options?.file ? undefined : yield* loadFromCache()
         if (cached) return yield* normalize(cached.catalog)
         const bundled = yield* loadSnapshot
@@ -674,8 +685,10 @@ export const layer = (options?: Options) =>
                 return
               }
               if (!response) return
-              yield* decodeCatalog(response.text)
+              const catalog = yield* decodeCatalog(response.text)
+              const normalized = yield* normalize(catalog)
               yield* writeCache(response.text, response.etag, digest)
+              refreshedSnapshot = normalized
               yield* invalidate
               yield* bus.publish(ModelsDev.Event.Refreshed, {}, { global: true })
             }),

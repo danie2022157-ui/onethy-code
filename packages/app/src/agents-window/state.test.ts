@@ -34,11 +34,12 @@ describe("agents-window state helpers", () => {
   })
 
   test("normalizes built-in and file auxiliary tabs", () => {
-    expect(normalizeAuxTab("changes")).toBe("changes")
+    expect(normalizeAuxTab("changes")).toBe("files")
+    expect(normalizeAuxTab("files")).toBe("files")
     expect(normalizeAuxTab("browser")).toBe("browser")
     expect(normalizeAuxTab("file:src/app.tsx")).toBe("file:src/app.tsx")
-    expect(normalizeAuxTab("file:")).toBe("changes")
-    expect(normalizeAuxTab("invalid")).toBe("changes")
+    expect(normalizeAuxTab("file:")).toBe("files")
+    expect(normalizeAuxTab("invalid")).toBe("files")
 
     expect(isFileAuxTab("file:README.md")).toBe(true)
     expect(isFileAuxTab("files")).toBe(false)
@@ -47,18 +48,18 @@ describe("agents-window state helpers", () => {
   })
 
   test("appends and removes auxiliary tabs cleanly", () => {
-    expect(appendAuxTab(["changes"], "files")).toEqual(["changes", "files"])
-    expect(appendAuxTab(["changes", "files"], "files")).toEqual(["changes", "files"])
+    expect(appendAuxTab(["files"], "terminal")).toEqual(["files", "terminal"])
+    expect(appendAuxTab(["files", "terminal"], "terminal")).toEqual(["files", "terminal"])
 
-    expect(removeAuxTab(["changes", "files", "browser"], "files", "files")).toEqual({
-      tabs: ["changes", "browser"],
+    expect(removeAuxTab(["files", "terminal", "browser"], "terminal", "terminal")).toEqual({
+      tabs: ["files", "browser"],
       active: "browser",
       open: true,
     })
 
-    expect(removeAuxTab(["changes"], "changes", "changes")).toEqual({
-      tabs: ["changes"],
-      active: "changes",
+    expect(removeAuxTab(["files"], "files", "files")).toEqual({
+      tabs: ["files"],
+      active: "files",
       open: false,
     })
   })

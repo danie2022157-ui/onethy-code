@@ -11,7 +11,7 @@ for (const direction of ["ltr", "rtl"] as const) {
       localStorage.setItem("settings.v3", JSON.stringify({ general: { mobileTitlebarPosition: "bottom" } }))
     })
     await openWithDirection(page, "/", direction)
-    const panel = page.locator('[data-slot="home-panel"]')
+    const panel = page.locator('[data-component="new-session"]')
     await expect(panel).toHaveCSS("--shell-top-inset", "0px")
     await expect
       .poll(async () => {
@@ -32,7 +32,7 @@ for (const direction of ["ltr", "rtl"] as const) {
   })
 
   for (const screen of [
-    { name: "home", href: () => "/", panel: (page: Page) => page.locator('[data-slot="home-panel"]') },
+    { name: "home", href: () => "/", panel: (page: Page) => page.locator('[data-component="new-session"]') },
     {
       name: "new-session",
       href: () => draftHref("shell-spacing-draft"),

@@ -1,6 +1,5 @@
 import { Route, useParams } from "@solidjs/router"
 import { createMemo, lazy, Show, Suspense, type ParentProps } from "solid-js"
-import { Home } from "@/home/route"
 import { ServerProvider } from "@/runtime/server/current"
 import { useGlobal } from "@/runtime/server/runtime"
 import { ServerConnection, useServers } from "@/runtime/server/registry"
@@ -15,6 +14,7 @@ export const File = lazy(() => import("@opencode/session-ui/file").then((module)
 
 const loadSessionRoute = () => Promise.all([import("@/session/route"), File.preload()]).then(([module]) => module)
 
+const HomeChatRoute = lazy(() => import("@/new-session/route").then((module) => ({ default: module.HomeChatRoute })))
 const DraftRoute = lazy(() => import("@/new-session/route").then((module) => ({ default: module.DraftRoute })))
 
 const SettingsScreen = lazy(() => import("@/settings/shell").then((module) => ({ default: module.SettingsScreen })))
@@ -48,7 +48,8 @@ const TargetSessionRouteContent = lazy(() =>
 export function preloadRoute(url: string) {
   const pathname = url.split(/[?#]/, 1)[0]
 
-  if (pathname === "/new-session") return DraftRoute.preload().then(() => undefined)
+  if (pathname === "/" || pathname === "/new-session")
+    return Promise.all([HomeChatRoute.preload(), DraftRoute.preload()]).then(() => undefined)
 
   if (pathname === "/settings") return SettingsScreen.preload().then(() => undefined)
 
@@ -67,7 +68,7 @@ export function preloadRoute(url: string) {
 export function AppRoutes() {
   return (
     <Route component={AppLayout}>
-      <Route path="/" component={Home} />
+      <Route path="/" component={HomeChatRoute} />
       <Route path="/settings" component={SettingsScreen} />
       <Route path="/automations" component={AutomationsRoute} />
       <Route path="/git" component={GitRoute} />

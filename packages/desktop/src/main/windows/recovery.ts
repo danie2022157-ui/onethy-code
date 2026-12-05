@@ -89,6 +89,23 @@ export const windowRecovery = Effect.gen(function* () {
       validatedURL: string,
       isMainFrame: boolean,
     ) => {
+      if (!isMainFrame || errorCode === -3) {
+        runFork(
+          scoped(
+            "window",
+            Effect.logDebug("subframe or cancelled load ignored", {
+              window: name,
+              event,
+              errorCode,
+              errorDescription,
+              validatedURL,
+            }),
+          ),
+        )
+
+        return
+      }
+
       runFork(
         scoped(
           "window",
@@ -104,7 +121,6 @@ export const windowRecovery = Effect.gen(function* () {
         ),
       )
 
-      if (!isMainFrame || errorCode === -3) return
       void show(
         nativeT("desktop.recovery.loadFailed"),
         nativeT("desktop.recovery.loadFailed.detail", {

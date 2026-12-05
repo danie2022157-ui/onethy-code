@@ -6,8 +6,13 @@ import { currentRoute, initialLayout, layoutPersistence, layoutSchema } from "./
 import { createSignal } from "solid-js"
 import { createSessionKeyReader, ensureSessionKey, pruneSessionKeys } from "./helpers"
 
-test.each(["settings", "connect", "automations"] as const)("%s has its own layout route", (type) => {
+test.each(["settings", "connect", "automations", "git"] as const)("%s has its own layout route", (type) => {
   expect(currentRoute(`/${type}`, "")).toEqual({ type })
+})
+
+test("index.html and unknown routes fall back to home", () => {
+  expect(currentRoute("/index.html", "")).toEqual({ type: "home" })
+  expect(currentRoute("/unknown-route", "")).toEqual({ type: "home" })
 })
 
 test("customizations routes parse section with overview fallback", () => {

@@ -19,6 +19,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./rpc": "./src/rpc.ts",
+    "./bridge": "./src/bridge.ts",
     "./proxy": "./src/proxy.ts"
   },
   "scripts": {

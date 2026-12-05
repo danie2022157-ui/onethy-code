@@ -17,7 +17,7 @@ describe("workbench state persistence", () => {
   test("restores valid persisted fields and clamps bounds", () => {
     const parsed = parseWorkbenchState(
       JSON.stringify({
-        activity: "git",
+        activity: "search",
         sidebarOpen: false,
         sidebarWidth: 999,
         layoutMode: "editor",
@@ -27,13 +27,14 @@ describe("workbench state persistence", () => {
       }),
     )
 
-    expect(parsed.activity).toBe("git")
+    expect(parsed.activity).toBe("search")
     expect(parsed.sidebarOpen).toBe(false)
     expect(parsed.sidebarWidth).toBe(clampSidebarWidth(999))
     expect(parsed.layoutMode).toBe("editor")
     expect(parsed.bottomOpen).toBe(true)
     expect(parsed.bottomTab).toBe("logs")
     expect(parsed.bottomHeight).toBe(clampBottomHeight(40))
+    expect(parseWorkbenchState(JSON.stringify({ activity: "git" })).activity).toBe(DEFAULT_WORKBENCH_STATE.activity)
   })
 
   test("clamps the bottom panel to the available height on short viewports", () => {

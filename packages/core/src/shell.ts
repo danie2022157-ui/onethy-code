@@ -115,7 +115,10 @@ export const cleanup = Effect.fn("Shell.cleanup")(function* () {
 })
 
 const cleanupLayer = Layer.effectDiscard(
-  cleanup().pipe(Effect.repeat(Schedule.spaced(Duration.hours(1))), Effect.forkScoped),
+  Effect.sleep(Duration.seconds(30)).pipe(
+    Effect.andThen(cleanup().pipe(Effect.repeat(Schedule.spaced(Duration.hours(1))))),
+    Effect.forkScoped,
+  ),
 )
 
 const cleanupNode = makeGlobalNode({

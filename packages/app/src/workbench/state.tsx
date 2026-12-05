@@ -11,7 +11,6 @@ import { useOnethyI18n } from "@/runtime/i18n/onethy"
 export type ActivityView =
   | "explorer"
   | "search"
-  | "git"
   | "agents"
   | "sessions"
   | "mcp"
@@ -65,7 +64,6 @@ const STORAGE_KEY = "onethy.workbench.v1"
 const VALID_ACTIVITIES: ReadonlySet<string> = new Set([
   "explorer",
   "search",
-  "git",
   "agents",
   "sessions",
   "mcp",

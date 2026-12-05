@@ -9,7 +9,74 @@ const requestQueueLimit = 4
 // may hold at most this many slots, so a session mount's small reads never queue behind them.
 const requestQueueSlowLimit = 2
 
-const slowRequestPaths = ["/api/vcs", "/api/worktree", "/api/fs/find"]
+type SharedGet = {
+  readonly promise: Promise<Response>
+  readonly controller: AbortController
+  readonly cleanup: () => void
+  active: number
+}
+
+const slowRequestPaths = [
+  "/api/vcs",
+  "/api/worktree",
+  "/api/fs/find",
+  "/api/git",
+  "/api/mcp",
+  "/api/plugin",
+  "/api/agent",
+  "/api/provider",
+  "/api/model",
+]
+
+function getKey(request: Request) {
+  const headers = Array.from(request.headers.entries())
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${key}:${value}`)
+    .join("\n")
+
+  return headers ? `${request.url}\n${headers}` : request.url
+}
+
+function joinSharedGet(shared: SharedGet, signal: AbortSignal) {
+  if (signal.aborted) {
+    return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"))
+  }
+
+  shared.active++
+
+  return new Promise<Response>((resolve, reject) => {
+    let settled = false
+
+    const onAbort = () => {
+      if (settled) return
+      shared.active--
+      const reason = signal.reason ?? new DOMException("The operation was aborted.", "AbortError")
+      if (shared.active === 0) {
+        shared.cleanup()
+        shared.controller.abort(reason)
+        return
+      }
+      settled = true
+      reject(reason)
+    }
+
+    signal.addEventListener("abort", onAbort, { once: true })
+    shared.promise.then(
+      (response) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener("abort", onAbort)
+        resolve(response.clone())
+      },
+      (error) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener("abort", onAbort)
+        reject(error)
+      },
+    )
+  })
+}
 
 // A mount legitimately fires a dozen requests at once; only a request that has waited this long
 // for a slot indicates the server is not keeping up.
@@ -51,9 +118,10 @@ export function createRequestQueue(input: {
   // Call the browser fetch unbound; `input.fetch(...)` would make `this` the options object.
   const base = input.fetch
   const now = input.now ?? Date.now
-  const log = input.log ?? ((message, data) => console.warn(`[server-request-queue] ${message}`, data))
+  const log = input.log ?? ((message, data) => console.warn(`[server-request-queue] ${message} ${JSON.stringify(data)}`))
   const inflight = new Set<Entry>()
   const waiting: Array<{ entry: Entry; start: () => void }> = []
+  const sharedGets = new Map<string, SharedGet>()
   let warned = -Infinity
   let watcher: ReturnType<typeof setTimeout> | undefined
 
@@ -117,45 +185,79 @@ export function createRequestQueue(input: {
     })
   }
 
+  const dispatch = async (request: Request, url: URL) => {
+    const pathname = url.pathname
+    // Writes go first. Session lists and the first transcript page unblock navigation, so they
+    // go ahead of location reads. Older pages and filtered indexes keep background priority.
+    const initialMessages =
+      /^\/api\/session\/[^/]+\/message$/.test(pathname) &&
+      !url.searchParams.has("cursor") &&
+      !url.searchParams.has("before") &&
+      !url.searchParams.has("type") &&
+      url.searchParams.get("order") !== "asc"
+    const priority = request.method !== "GET" ? 2 : pathname === "/api/session" || initialMessages ? 1 : 0
+    const entry = { method: request.method, url: request.url, at: now(), slow: isSlowRequest(pathname), priority }
+    const queued = acquire(entry)
+
+    if (queued) await queued
+
+    if (request.signal.aborted) {
+      release(entry)
+      throw request.signal.reason ?? new DOMException("The operation was aborted.", "AbortError")
+    }
+
+    const controller = new AbortController()
+    request.signal.addEventListener("abort", () => controller.abort(request.signal.reason), { once: true })
+
+    const timer = setTimeout(
+      () => controller.abort(new DOMException("Timed out waiting for the server to respond", "TimeoutError")),
+      isSetupRequest(request.method, pathname) ? setupHeadersTimeoutMs : headersTimeoutMs,
+    )
+
+    return base(new Request(request, { signal: controller.signal })).finally(() => {
+      clearTimeout(timer)
+      release(entry)
+    })
+  }
+
   const fetch: typeof globalThis.fetch = Object.assign(
     async (resource: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(resource, init)
       const url = new URL(request.url)
       const pathname = url.pathname
 
-      // The event stream is long-lived; never count it against the request budget.
-      if (pathname === "/api/event") return base(request)
-      // Writes go first. Session lists and the first transcript page unblock navigation, so they
-      // go ahead of location reads. Older pages and filtered indexes keep background priority.
-      const initialMessages =
-        /^\/api\/session\/[^/]+\/message$/.test(pathname) &&
-        !url.searchParams.has("cursor") &&
-        !url.searchParams.has("before") &&
-        !url.searchParams.has("type") &&
-        url.searchParams.get("order") !== "asc"
-      const priority = request.method !== "GET" ? 2 : pathname === "/api/session" || initialMessages ? 1 : 0
-      const entry = { method: request.method, url: request.url, at: now(), slow: isSlowRequest(pathname), priority }
-      const queued = acquire(entry)
+      // Long-lived SSE, RPC, and Client-MCP streams must not consume limited request slots.
+      if (
+        pathname === "/api/event" ||
+        pathname.startsWith("/api/rpc") ||
+        pathname.startsWith("/api/experimental/client-mcp")
+      )
+        return base(request)
 
-      if (queued) await queued
+      if (request.method !== "GET") return dispatch(request, url)
 
       if (request.signal.aborted) {
-        release(entry)
         throw request.signal.reason ?? new DOMException("The operation was aborted.", "AbortError")
       }
 
+      const key = getKey(request)
+      const existing = sharedGets.get(key)
+      if (existing) return joinSharedGet(existing, request.signal)
+
       const controller = new AbortController()
-      request.signal.addEventListener("abort", () => controller.abort(request.signal.reason), { once: true })
+      const sharedRequest = new Request(request, { signal: controller.signal })
+      const cleanup = () => {
+        if (sharedGets.get(key) === shared) sharedGets.delete(key)
+      }
+      const shared: SharedGet = {
+        promise: dispatch(sharedRequest, url).finally(cleanup),
+        controller,
+        cleanup,
+        active: 0,
+      }
+      sharedGets.set(key, shared)
 
-      const timer = setTimeout(
-        () => controller.abort(new DOMException("Timed out waiting for the server to respond", "TimeoutError")),
-        isSetupRequest(request.method, pathname) ? setupHeadersTimeoutMs : headersTimeoutMs,
-      )
-
-      return base(new Request(request, { signal: controller.signal })).finally(() => {
-        clearTimeout(timer)
-        release(entry)
-      })
+      return joinSharedGet(shared, request.signal)
     },
     // Bun's fetch type carries preconnect; the browser never calls it.
     { preconnect: () => {} },

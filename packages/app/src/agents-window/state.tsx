@@ -38,7 +38,7 @@ export function isCustomizationSection(value: string | undefined): value is Cust
 
 export type SessionFilterMode = "all" | "running" | "attention" | "done" | "archived"
 
-export type BuiltinAuxTabId = "changes" | "files" | "browser" | "terminal" | "logs" | "details"
+export type BuiltinAuxTabId = "files" | "browser" | "terminal" | "logs" | "details"
 
 export type AuxTabId = BuiltinAuxTabId | `file:${string}`
 
@@ -88,8 +88,8 @@ export const INITIAL_AGENTS_WINDOW_STATE: AgentsWindowStoredState = {
   auxOpen: false,
   auxWidth: 440,
   auxMaximized: false,
-  auxTabs: ["changes"],
-  auxActiveTab: "changes",
+  auxTabs: ["files"],
+  auxActiveTab: "files",
   browserUrl: "",
   browserHistory: [],
   collapsedGroups: { done: true },
@@ -98,7 +98,6 @@ export const INITIAL_AGENTS_WINDOW_STATE: AgentsWindowStoredState = {
 
 export function normalizeAuxTab(value: string): AuxTabId {
   if (
-    value === "changes" ||
     value === "files" ||
     value === "browser" ||
     value === "terminal" ||
@@ -110,7 +109,7 @@ export function normalizeAuxTab(value: string): AuxTabId {
 
   if (value.startsWith("file:") && value.length > 5) return value as AuxTabId
 
-  return "changes"
+  return "files"
 }
 
 export function appendAuxTab(current: readonly string[], tab: AuxTabId): AuxTabId[] {
@@ -130,7 +129,7 @@ export function removeAuxTab(
   const next = normalized.filter((item) => item !== target)
 
   if (next.length === 0) {
-    return { tabs: ["changes"], active: "changes", open: false }
+    return { tabs: ["files"], active: "files", open: false }
   }
 
   if (normalizeAuxTab(active) !== target) {
@@ -167,7 +166,7 @@ export const { use: useAgentsWindow, provider: AgentsWindowProvider } = createSi
     const auxTabs = () => {
       const list = stored.auxTabs.map(normalizeAuxTab)
 
-      return list.length > 0 ? list : (["changes"] as AuxTabId[])
+      return list.length > 0 ? list : (["files"] as AuxTabId[])
     }
 
     const auxActiveTab = () => normalizeAuxTab(stored.auxActiveTab)

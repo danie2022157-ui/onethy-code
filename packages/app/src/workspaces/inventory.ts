@@ -50,15 +50,26 @@ export function createWorktreeInventory(input: {
     retry: false,
   })
 
+  const refreshing = new Map<string, Promise<void>>()
+
   return {
     cached: (projectID: string) =>
       input.queryClient.getQueryData<WorktreeDirectory[]>(worktreeInventoryKey(input.scope, projectID)),
     list: (projectID: string) =>
       input.queryClient.fetchQuery({ ...options(projectID), staleTime: 0 }).catch(() => undefined),
-    refresh: (projectID: string) =>
-      input
+    refresh: (projectID: string) => {
+      const existing = refreshing.get(projectID)
+      if (existing) return existing
+
+      const pending = input
         .api()
         .refresh({ projectID })
-        .catch(() => undefined),
+        .catch(() => undefined)
+        .finally(() => {
+          if (refreshing.get(projectID) === pending) refreshing.delete(projectID)
+        })
+      refreshing.set(projectID, pending)
+      return pending
+    },
   }
 }

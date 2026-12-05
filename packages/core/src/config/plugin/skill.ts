@@ -32,17 +32,22 @@ export const Plugin = define({
       skills: [],
     }
     const watches = yield* FiberMap.make<string>()
+    const watchedKeys = new Set<string>()
+    const watchedDirectories = new Set<string>()
     const changes = yield* PubSub.sliding<string>(1)
     const lock = Semaphore.makeUnsafe(1)
 
     const watch = Effect.fn("ConfigSkillPlugin.watch")(function* (directory: string, type: "file" | "directory") {
       const target = path.resolve(directory)
+      const key = `${type}:${target}`
+      if (watchedKeys.has(key)) return
+      watchedKeys.add(key)
       const updates = yield* watcher.subscribe(
         type === "directory" ? { path: target, type, ignore: SkillScan.ignore } : { path: target, type },
       )
       yield* FiberMap.run(
         watches,
-        `${type}:${target}`,
+        key,
         updates.pipe(Stream.runForEach((update) => PubSub.publish(changes, update.path).pipe(Effect.asVoid))),
         { onlyIfMissing: true, startImmediately: true },
       )
@@ -60,7 +65,11 @@ export const Plugin = define({
       const target = path.resolve(directory)
       const resolved = yield* fs.realPath(directory).pipe(Effect.orElseSucceed(() => undefined))
       if (resolved) {
-        yield* watch(resolved, "directory")
+        const covered = Array.from(watchedDirectories).some((parent) => FSUtil.contains(parent, resolved))
+        if (!covered) {
+          watchedDirectories.add(resolved)
+          yield* watch(resolved, "directory")
+        }
         if (resolved !== target) yield* watch(target, "file")
         return resolved === target ? [target] : [target, resolved]
       }
@@ -72,7 +81,11 @@ export const Plugin = define({
           Effect.orElseSucceed(() => false),
         )
       ) {
-        if (missing) yield* FiberMap.remove(watches, `file:${path.resolve(missing)}`)
+        if (missing) {
+          const key = `file:${path.resolve(missing)}`
+          watchedKeys.delete(key)
+          yield* FiberMap.remove(watches, key)
+        }
         return yield* watchDirectory(directory)
       }
       return [target]
@@ -167,7 +180,25 @@ export const Plugin = define({
     const refresh = Effect.fn("ConfigSkillPlugin.refresh")(
       function* (file?: string) {
         yield* FiberMap.clear(watches)
+        watchedKeys.clear()
+        watchedDirectories.clear()
         const current = sources()
+        // Pre-watch directory sources with ancestors before descendants (preserving unrelated order)
+        // so parent directory watchers cover nested subdirectories.
+        const directoryPaths = current
+          .filter((source): source is Skill.DirectorySource => source.type === "directory")
+          .map((source) => source.path)
+        for (let index = 0; index < directoryPaths.length; index++) {
+          const parentIndex = directoryPaths.findIndex(
+            (other, candidate) =>
+              candidate > index && other !== directoryPaths[index] && FSUtil.contains(other, directoryPaths[index]),
+          )
+          if (parentIndex === -1) continue
+          const [parent] = directoryPaths.splice(parentIndex, 1)
+          directoryPaths.splice(index, 0, parent)
+          index--
+        }
+        yield* Effect.forEach(directoryPaths, watchDirectory)
         const loadedSources = yield* Effect.forEach(current, load, { concurrency: 8 })
         const skills = new Map(loadedSources.flat().map((skill) => [skill.id, skill]))
         loaded.skills = Array.from(skills.values())

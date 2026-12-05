@@ -72,13 +72,16 @@ export const discover = Effect.fn("ConfigDiscovery.discover")(function* (options
   const globalRoots = yield* Effect.forEach(
     [...configDirectories, globalClaudeDirectory, globalAgentsDirectory],
     (item) => fs.resolve(item),
+    { concurrency: 16 },
   )
   const current = yield* fs.resolve(location.directory)
   const localDirectories =
     globalRoots.slice(0, configDirectories.length).includes(current) || options?.project === false
       ? []
       : yield* fs.up({ targets: ["."], start: location.directory, stop: os.homedir() }).pipe(Effect.orDie)
-  const localResolved = yield* Effect.forEach(localDirectories, (directory) => fs.resolve(directory))
+  const localResolved = yield* Effect.forEach(localDirectories, (directory) => fs.resolve(directory), {
+    concurrency: 16,
+  })
   // Linked worktrees often live outside the project's primary checkout (for example under global data).
   // Include the canonical checkout at lower precedence so untracked project config and skills are inherited,
   // while the worktree itself still overrides them.
@@ -93,21 +96,29 @@ export const discover = Effect.fn("ConfigDiscovery.discover")(function* (options
     (yield* fs.isDir(location.project.canonical))
       ? yield* fs.up({ targets: ["."], start: location.project.canonical, stop: os.homedir() }).pipe(Effect.orDie)
       : []
-  const canonicalResolved = new Set(yield* Effect.forEach(canonicalDirectories, (directory) => fs.resolve(directory)))
+  const canonicalResolved = new Set(
+    yield* Effect.forEach(canonicalDirectories, (directory) => fs.resolve(directory), { concurrency: 16 }),
+  )
   const directories = [
     ...localDirectories.filter((_, index) => !canonicalResolved.has(localResolved[index])),
     ...canonicalDirectories,
   ]
-  const discovered = yield* Effect.forEach(directories, (directory) =>
-    Effect.gen(function* () {
-      // Resolve the parent too: missing children must honor symlinked global roots.
-      const parent = yield* fs.resolve(directory)
-      return yield* Effect.forEach([".onethy", ".omnicode", ".claude", ".agents", ".opencode", ...names.toReversed()], (name) =>
-        fs
-          .resolve(path.join(parent, name))
-          .pipe(Effect.map((resolved) => ({ item: AbsolutePath.make(path.join(directory, name)), resolved }))),
-      )
-    }),
+  const discovered = yield* Effect.forEach(
+    directories,
+    (directory) =>
+      Effect.gen(function* () {
+        // Resolve the parent too: missing children must honor symlinked global roots.
+        const parent = yield* fs.resolve(directory)
+        return yield* Effect.forEach(
+          [".onethy", ".omnicode", ".claude", ".agents", ".opencode", ...names.toReversed()],
+          (name) =>
+            fs
+              .resolve(path.join(parent, name))
+              .pipe(Effect.map((resolved) => ({ item: AbsolutePath.make(path.join(directory, name)), resolved }))),
+          { concurrency: 16 },
+        )
+      }),
+    { concurrency: 16 },
   ).pipe(
     Effect.map((items) => items.flat()),
     Effect.orDie,
@@ -117,6 +128,7 @@ export const discover = Effect.fn("ConfigDiscovery.discover")(function* (options
   const globalFiles = yield* Effect.forEach(
     configDirectories.flatMap((directory) => names.map((name) => path.join(directory, name))),
     (file) => fs.resolve(file),
+    { concurrency: 16 },
   )
   // Global sources must not re-enter through the project walk.
   const visible = discovered
@@ -145,6 +157,7 @@ export const discover = Effect.fn("ConfigDiscovery.discover")(function* (options
     project: yield* Effect.forEach(
       visible.filter((item) => [".onethy", ".omnicode", ".opencode"].includes(path.basename(item))).toReversed(),
       (directory) => fs.isDir(directory).pipe(Effect.map((present) => ({ path: directory, present }))),
+      { concurrency: 16 },
     ),
     claude:
       options?.claude === false

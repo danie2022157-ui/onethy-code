@@ -10,7 +10,6 @@ import {
   AgentsIcon,
   ExplorerIcon,
   ExtensionsBlocksIcon,
-  GitBranchIcon,
   McpPlugIcon,
   MemoryDbIcon,
   ModelsChipIcon,
@@ -31,7 +30,6 @@ type ActivityItem = {
 const ITEMS: readonly ActivityItem[] = [
   { id: "explorer", en: "Explorer", pt: "Explorer", shortcut: "Ctrl+Shift+E", icon: ExplorerIcon },
   { id: "search", en: "Global Search", pt: "Busca Global", shortcut: "Ctrl+Shift+F", icon: SearchCodeIcon },
-  { id: "git", en: "Git & Worktrees", pt: "Git & Worktrees", shortcut: "Ctrl+Shift+G", icon: GitBranchIcon },
   { id: "agents", en: "Agents & Approvals", pt: "Agentes & Aprovações", shortcut: "Ctrl+Shift+A", icon: AgentsIcon },
   { id: "sessions", en: "Sessions & Projects", pt: "Sessões & Projetos", icon: SessionsIcon },
   { id: "mcp", en: "MCP Servers", pt: "Servidores MCP", icon: McpPlugIcon },
@@ -45,23 +43,6 @@ export function ActivityBar() {
   const dialog = useDialog()
   const openSettings = useSettingsDialog()
   const { tr } = useOnethyI18n()
-
-  const [gitCount] = createResource(
-    () => {
-      const ctx = workbench.activeServerCtx()
-      const dir = workbench.activeDirectory()
-      const rev = workbench.gitRevision()
-      if (!ctx || !dir) return undefined
-      return `${ctx.sdk.url}\0${dir}\0${rev}`
-    },
-    async () => {
-      const ctx = untrack(workbench.activeServerCtx)
-      const dir = untrack(workbench.activeDirectory)
-      if (!ctx || !dir) return 0
-      const res = await ctx.sdk.api.vcs.status({ location: { directory: dir } }).catch(() => undefined)
-      return res?.data.length ?? 0
-    },
-  )
 
   const [pendingPermissions] = createResource(
     () => {
@@ -107,10 +88,6 @@ export function ActivityBar() {
   }
 
   const badgeFor = (id: ActivityView) => {
-    if (id === "git") {
-      const count = gitCount() ?? 0
-      return count > 0 ? { text: count > 99 ? "99+" : String(count), tone: "accent" as const } : undefined
-    }
     if (id === "agents") {
       const count = pendingPermissions() ?? 0
       return count > 0 ? { text: String(count), tone: "warning" as const } : undefined
@@ -163,7 +140,6 @@ export function ActivityBar() {
                       <span
                         class="pointer-events-none absolute -end-0.5 -top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-1 text-[9px] font-semibold leading-none"
                         classList={{
-                          "bg-v2-background-bg-accent text-v2-text-text-inverse": b().tone === "accent",
                           "bg-v2-state-fg-warning text-v2-text-text-inverse": b().tone === "warning",
                           "bg-v2-state-fg-danger text-v2-text-text-inverse": b().tone === "danger",
                         }}

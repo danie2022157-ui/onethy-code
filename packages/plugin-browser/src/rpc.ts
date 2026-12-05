@@ -59,6 +59,9 @@ export const Tab = Schema.Struct({
   canGoBack: Schema.Boolean,
   canGoForward: Schema.Boolean,
   generation: count,
+  incognito: optional(Schema.Boolean),
+  profile: optional(short),
+  controlMode: optional(Schema.Literals(["idle", "agent", "paused", "handoff", "readonly"])),
 }).annotate({ identifier: "Browser.Tab" })
 export interface State extends Schema.Schema.Type<typeof State> {}
 export const State = Schema.Struct({ tabs: Schema.Array(Tab), focusedTabID: Schema.NullOr(TabID) }).annotate({
@@ -491,6 +494,91 @@ export const Operations = [
       failures: Schema.Array(Schema.Struct({ id: short, title: short, description: text })),
     }),
   ),
+  operation(
+    "viewport.set",
+    "Emulate viewport dimensions, device scale factor, mobile touch, and color scheme on this tab.",
+    {
+      ...tab,
+      width: Schema.Int.check(Schema.isBetween({ minimum: 200, maximum: 4096 })),
+      height: Schema.Int.check(Schema.isBetween({ minimum: 200, maximum: 4096 })),
+      deviceScaleFactor: optional(Schema.Finite.check(Schema.isBetween({ minimum: 0.5, maximum: 4 }))),
+      mobile: optional(Schema.Boolean),
+      colorScheme: optional(Schema.Literals(["light", "dark", "no-preference"])),
+    },
+    Schema.Struct({ ...page, width: count, height: count }),
+  ),
+  operation("viewport.reset", "Reset viewport and device emulation back to the pane size.", tab, Schema.Struct(page)),
+  operation(
+    "pdf",
+    "Render the current page to a PDF file and return it as a server-local artifact.",
+    {
+      ...tab,
+      landscape: optional(Schema.Boolean),
+      printBackground: optional(Schema.Boolean),
+      scale: optional(Schema.Finite.check(Schema.isBetween({ minimum: 0.1, maximum: 2 }))),
+    },
+    saved,
+  ),
+  operation(
+    "storage.get",
+    "Read cookies, localStorage, or sessionStorage entries for the current tab origin.",
+    { ...tab, kind: Schema.Literals(["cookies", "localStorage", "sessionStorage"]) },
+    Schema.Struct({
+      ...page,
+      items: Schema.Array(
+        Schema.Struct({ name: short, value: text, domain: optional(short), path: optional(short) }),
+      ),
+    }),
+  ),
+  operation(
+    "storage.set",
+    "Set a cookie, localStorage, or sessionStorage entry on the current tab origin.",
+    {
+      ...tab,
+      kind: Schema.Literals(["cookies", "localStorage", "sessionStorage"]),
+      name: short,
+      value: text,
+      domain: optional(short),
+      path: optional(short),
+    },
+    Schema.Struct(page),
+  ),
+  operation(
+    "storage.clear",
+    "Clear cookies, localStorage, sessionStorage, or all origin storage for the current tab.",
+    { ...tab, kind: Schema.Literals(["cookies", "localStorage", "sessionStorage", "all"]) },
+    Schema.Struct(page),
+  ),
+  operation(
+    "network.mock",
+    "Intercept matching requests on this tab and fulfill them with a synthetic HTTP response.",
+    {
+      ...tab,
+      urlPattern: text,
+      status: Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 599 })),
+      contentType: optional(short),
+      body: optional(text),
+    },
+    Schema.Struct({ ...page, mockID: short }),
+  ),
+  operation(
+    "network.unmock",
+    "Remove one or all active network mocks on this tab.",
+    { ...tab, mockID: optional(short) },
+    Schema.Struct({ ...page, cleared: count }),
+  ),
+  operation(
+    "permissions.set",
+    "Grant or deny a browser permission (for example notifications, geolocation, clipboard-read) for an origin.",
+    { ...tab, origin: short, permission: short, grant: Schema.Boolean },
+    Schema.Struct(page),
+  ),
+  operation(
+    "handoff.request",
+    "Pause agent automation and hand control of this tab to the user for login, 2FA, CAPTCHA, payment, or manual steps.",
+    { ...tab, reason: Schema.Literals(["login", "captcha", "payment", "manual"]), message: text },
+    Schema.Struct({ ...page, resumed: Schema.Boolean, note: optional(text) }),
+  ),
 ] as const
 
 export type Operation = (typeof Operations)[number]
@@ -534,7 +622,7 @@ export const TunnelRead = Schema.Struct({ data: bytes, eof: Schema.Boolean })
 export type TunnelRead = typeof TunnelRead.Type
 const errors = { unavailable: Schema.Struct({}) }
 export const Control = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("attached"), connectionID: Schema.String, version: Schema.Literal(4) }),
+  Schema.Struct({ type: Schema.Literal("attached"), connectionID: Schema.String, version: Schema.Literals([4, 5]) }),
   Schema.Struct({
     type: Schema.Literal("command"),
     connectionID: Schema.String,
@@ -549,7 +637,7 @@ export const Definition = Rpc.define({
   id: "experimental.browser",
   methods: {
     attach: {
-      input: Schema.Struct({ ...attachment, version: Schema.Literal(4) }),
+      input: Schema.Struct({ ...attachment, version: Schema.Literals([4, 5]) }),
       output: Schema.Literals(["closed", "replaced"]),
       errors,
     },

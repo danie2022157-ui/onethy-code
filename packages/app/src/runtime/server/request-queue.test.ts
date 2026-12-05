@@ -284,4 +284,104 @@ describe("createRequestQueue", () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(input.logs).toHaveLength(2)
   })
+
+  test("coalesces identical concurrent GET requests and returns independent cloned responses", async () => {
+    const input = setup({ limit: 4 })
+    const first = input.queue.fetch("http://server/api/project")
+    const second = input.queue.fetch("http://server/api/project")
+    await input.settle()
+    expect(input.pending).toHaveLength(1)
+    expect(input.queue.inflight()).toBe(1)
+
+    input.pending[0]!.resolve()
+    const [res1, res2] = await Promise.all([first, second])
+    expect(await res1.text()).toBe("ok")
+    expect(await res2.text()).toBe("ok")
+    expect(input.queue.inflight()).toBe(0)
+
+    const third = input.queue.fetch("http://server/api/project")
+    await input.settle()
+    expect(input.pending).toHaveLength(2)
+    input.pending[1]!.resolve()
+    expect(await (await third).text()).toBe("ok")
+  })
+
+  test("coalesced GETs only abort the underlying request when all callers abort", async () => {
+    const input = setup({ limit: 4 })
+    const c1 = new AbortController()
+    const c2 = new AbortController()
+
+    const first = input.queue.fetch("http://server/api/location", { signal: c1.signal })
+    const second = input.queue.fetch("http://server/api/location", { signal: c2.signal })
+    await input.settle()
+    expect(input.pending).toHaveLength(1)
+
+    c1.abort()
+    await expect(first).rejects.toBeInstanceOf(DOMException)
+    expect(input.pending[0]!.signal.aborted).toBe(false)
+
+    c2.abort()
+    await expect(second).rejects.toBeInstanceOf(DOMException)
+    expect(input.pending[0]!.signal.aborted).toBe(true)
+    expect(input.queue.inflight()).toBe(0)
+
+    const c3 = new AbortController()
+    const c4 = new AbortController()
+    const third = input.queue.fetch("http://server/api/location", { signal: c3.signal })
+    const fourth = input.queue.fetch("http://server/api/location", { signal: c4.signal })
+    await input.settle()
+    expect(input.pending).toHaveLength(2)
+
+    c3.abort()
+    await expect(third).rejects.toBeInstanceOf(DOMException)
+    input.pending[1]!.resolve()
+    expect(await (await fourth).text()).toBe("ok")
+  })
+
+  test("does not coalesce GET requests with distinct headers or non-GET requests", async () => {
+    const input = setup({ limit: 4, slowLimit: 4 })
+    const g1 = input.queue.fetch("http://server/api/agent", { headers: { "x-opencode-directory": "/a" } })
+    const g2 = input.queue.fetch("http://server/api/agent", { headers: { "x-opencode-directory": "/b" } })
+    const p1 = input.queue.fetch("http://server/api/worktree/refresh", { method: "POST" })
+    const p2 = input.queue.fetch("http://server/api/worktree/refresh", { method: "POST" })
+    await input.settle()
+    expect(input.pending).toHaveLength(4)
+
+    input.pending.forEach((item) => item.resolve())
+    await Promise.all([g1, g2, p1, p2])
+    expect(input.queue.inflight()).toBe(0)
+  })
+
+  test("plugin-gated catalog endpoints respect slowLimit so fast reads jump ahead", async () => {
+    const input = setup({ limit: 4, slowLimit: 2 })
+    const requests = [
+      input.queue.fetch("http://server/api/agent?location[directory]=%2Fa"),
+      input.queue.fetch("http://server/api/provider?location[directory]=%2Fa"),
+      input.queue.fetch("http://server/api/model?location[directory]=%2Fa"),
+      input.queue.fetch("http://server/api/session/ses_1"),
+      input.queue.fetch("http://server/api/project"),
+    ]
+    await input.settle()
+    expect(input.pending.map((item) => new URL(item.url).pathname)).toEqual([
+      "/api/agent",
+      "/api/provider",
+      "/api/session/ses_1",
+      "/api/project",
+    ])
+    expect(input.queue.inflight()).toBe(4)
+    expect(input.queue.queued()).toBe(1)
+
+    input.pending[0]!.resolve()
+    await input.settle()
+    expect(input.pending.map((item) => new URL(item.url).pathname)).toEqual([
+      "/api/agent",
+      "/api/provider",
+      "/api/session/ses_1",
+      "/api/project",
+      "/api/model",
+    ])
+    input.pending.forEach((item) => item.resolve())
+    await Promise.all(requests)
+    expect(input.queue.inflight()).toBe(0)
+  })
 })

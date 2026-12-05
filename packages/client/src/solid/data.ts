@@ -147,7 +147,7 @@ export function locationKey(location: LocationRef) {
 }
 
 function locationQuery(ref: LocationRef) {
-  return { directory: ref.directory }
+  return ref.directory ? { directory: ref.directory } : undefined
 }
 
 function optimisticFiles(files: SessionPromptInput["files"]) {
@@ -2088,7 +2088,7 @@ export function createData(config: CreateDataInput) {
       agent: locationResource("agent", (location) => api().agent.list({ location })),
       command: locationResource("command", (location) => api().command.list({ location })),
       config: locationResource("config", async (location) => ({
-        location: { directory: location.directory },
+        location: { directory: location?.directory ?? defaultLocation().directory },
         data: await api().config.get({ location }),
       })),
       integration: locationResource("integration", (location) => api().integration.list({ location })),

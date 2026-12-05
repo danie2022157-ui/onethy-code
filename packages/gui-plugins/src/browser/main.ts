@@ -39,6 +39,44 @@ const setup: Plugin.MainSetup = (ctx) => {
     zoom: async (input, caller) => (await existing()).zoom(caller.window, input.binding, input.tabID, input.zoom),
     site: async (input, caller) => (await existing()).site(caller.window, input.binding, input.tabID),
     clearSite: async (input, caller) => (await existing()).clearSite(caller.window, input.binding, input.tabID),
+    control: async (input, caller) => (await existing()).control(caller.window, input.binding, input.tabID, input.mode),
+    resolveApproval: async (input, caller) =>
+      (await existing()).resolveApproval(caller.window, input.binding, input.id, input.decision),
+    resolveHandoff: async (input, caller) =>
+      (await existing()).resolveHandoff(caller.window, input.binding, input.id, input.note),
+    openIncognito: async (input, caller) => (await existing()).openIncognito(caller.window, input.binding, input.url),
+    profiles: async (input, caller) =>
+      (await existing()).profiles(caller.window, input.binding, {
+        action: input.action,
+        id: input.id,
+        name: input.name,
+      }),
+    devtools: async (input, caller) =>
+      (await existing()).devtools(caller.window, input.binding, input.tabID, input.action),
+    inspectData: async (input, caller) =>
+      (await existing()).inspectData(caller.window, input.binding, input.tabID, input.kind),
+    findInPage: async (input, caller) =>
+      (await existing()).findInPage(caller.window, input.binding, input.tabID, input.text, {
+        forward: input.forward,
+        findNext: input.findNext,
+        stop: input.stop,
+      }),
+    openDownload: async (input, caller) =>
+      (await existing()).openDownload(caller.window, input.binding, input.path, input.action),
+    networkDetail: async (input, caller) =>
+      (await existing()).networkDetail(caller.window, input.binding, input.tabID, input.requestID),
+    errorSnapshot: async (input, caller) =>
+      (await existing()).errorSnapshot(caller.window, input.binding, input.tabID),
+    throttle: async (input, caller) =>
+      (await existing()).throttle(caller.window, input.binding, input.tabID, input.preset),
+    bookmarks: async (input, caller) =>
+      (await existing()).bookmarks(caller.window, input.binding, {
+        action: input.action,
+        url: input.url,
+        title: input.title,
+        id: input.id,
+      }),
+    record: async (input, caller) => (await existing()).record(caller.window, input.binding, input.tabID, input.action),
     close: async (input, caller) => (await existing()).close(caller.window, input.binding),
   })
 

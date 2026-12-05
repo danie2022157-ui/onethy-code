@@ -4,6 +4,7 @@ import { Key } from "@solid-primitives/keyed"
 import { useLocation, useNavigate } from "@solidjs/router"
 import type { SessionInfo } from "@opencode/client/promise"
 import { getFilename } from "@opencode/util/path"
+import { useDialog } from "@opencode/ui/context/dialog"
 import { Menu } from "@opencode/ui/menu"
 import { ResizeHandle } from "@opencode/ui/resize-handle"
 import { Spinner } from "@opencode/ui/spinner"
@@ -53,6 +54,7 @@ import {
   type CustomizationSectionId,
   type SessionFilterMode,
 } from "./state"
+import { ProjectManagerDialog, type ManagedProjectItem } from "./project-manager-dialog"
 
 type CustomizationNavItem = {
   id: CustomizationSectionId
@@ -77,6 +79,7 @@ const CUSTOMIZATION_ITEMS: readonly CustomizationNavItem[] = [
 export function AgentsSidebar() {
   const navigate = useNavigate()
   const location = useLocation()
+  const dialog = useDialog()
   const platform = usePlatform()
   const settingsSurface = useSettingsSurface()
   const workbench = useWorkbench()
@@ -147,9 +150,7 @@ export function AgentsSidebar() {
     }
 
     const gen = ++fetchGen
-    const shouldLoadArchived =
-      options?.includeArchived ??
-      (untrack(agentsWindow.sessionFilter) === "archived" || untrack(() => state.archivedSessions.length > 0))
+    const shouldLoadArchived = options?.includeArchived ?? true
     setState("loading", true)
     setState("loadError", undefined)
 
@@ -197,14 +198,20 @@ export function AgentsSidebar() {
       return
     }
 
-    void loadSessions()
+    if (ctx.sdk.connection.status() !== "connected") return
+
+    void loadSessions({ includeArchived: true })
   })
 
   createEffect(() => {
     const ctx = workbench.activeServerCtx()
-    const viewingArchived = agentsWindow.sessionFilter() === "archived"
+    const status = ctx?.sdk.connection.status()
+    const needsArchived =
+      agentsWindow.sessionFilter() === "archived" ||
+      !agentsWindow.isGroupCollapsed("done") ||
+      agentsWindow.showArchived()
 
-    if (!ctx || !viewingArchived) return
+    if (!ctx || status !== "connected" || !needsArchived || state.archivedSessions.length > 0) return
 
     void loadSessions({ includeArchived: true })
   })
@@ -213,7 +220,7 @@ export function AgentsSidebar() {
     const ctx = workbench.activeServerCtx()
     const loc = workbench.activeLocation() ?? ctx?.data.location.default()
 
-    if (!ctx || !loc) return undefined
+    if (!ctx || !loc?.directory) return undefined
 
     return `${ctx.sdk.url}\0${loc.directory}`
   })
@@ -233,7 +240,7 @@ export function AgentsSidebar() {
     const ctx = untrack(workbench.activeServerCtx)
     const loc = untrack(() => workbench.activeLocation() ?? ctx?.data.location.default())
 
-    if (!ctx || !loc) return
+    if (!ctx || !loc?.directory) return
 
     const cachedAgents = ctx.data.location.agent.list(loc)
 
@@ -343,6 +350,14 @@ export function AgentsSidebar() {
     return cleaned
   }
 
+  const matchesQuery = (session: SessionInfo, query: string) => {
+    if (!query) return true
+    const title = formatTitle(session).toLowerCase()
+    const project = (getFilename(session.location.directory) || session.location.directory).toLowerCase()
+
+    return title.includes(query) || project.includes(query) || session.id.toLowerCase().includes(query)
+  }
+
   const filteredSessions = createMemo(() => {
     const filter = agentsWindow.sessionFilter()
     const query = agentsWindow.sessionSearchQuery().trim().toLowerCase()
@@ -358,11 +373,7 @@ export function AgentsSidebar() {
       if (filter === "attention" && !sessionNeedsAttention(session.id)) return false
       if (filter === "done" && (isSessionRunning(session.id) || sessionNeedsAttention(session.id))) return false
 
-      if (!query) return true
-      const title = formatTitle(session).toLowerCase()
-      const project = (getFilename(session.location.directory) || session.location.directory).toLowerCase()
-
-      return title.includes(query) || project.includes(query) || session.id.toLowerCase().includes(query)
+      return matchesQuery(session, query)
     })
   })
 
@@ -377,16 +388,17 @@ export function AgentsSidebar() {
   const groupedSessions = createMemo(() => {
     const ctx = workbench.activeServerCtx()
     const all = filteredSessions()
+    const filter = agentsWindow.sessionFilter()
     const query = agentsWindow.sessionSearchQuery().trim().toLowerCase()
-    const quickChats: SessionInfo[] = []
-    const doneSessions: SessionInfo[] = []
+    const quickChats = all.filter((session) => !session.time.archived)
+    const archivedMap = new Map<string, SessionInfo>()
     const projectMap = new Map<string, ProjectGroup>()
 
-    // Seed with client's used projects so empty/new projects also appear with custom names.
-    for (const proj of ctx?.projects.used() ?? []) {
+    // Seed with client's used and known server projects so every non-hidden project and its sessions show cleanly.
+    for (const proj of [...(ctx?.projects.used() ?? []), ...(ctx?.projects.unique() ?? [])]) {
       const dir = proj.worktree
 
-      if (!dir) continue
+      if (!dir || proj.id === "global") continue
       const k = pathKey(dir)
 
       if (agentsWindow.isProjectHidden(k)) continue
@@ -407,18 +419,16 @@ export function AgentsSidebar() {
 
     for (const session of all) {
       if (session.time.archived) {
-        doneSessions.push(session)
+        archivedMap.set(session.id, session)
         continue
       }
 
       const dir = session.location.directory
 
-      if (!dir) {
-        quickChats.push(session)
-        continue
-      }
-
-      const k = pathKey(dir)
+      if (!dir) continue
+      const proj = ctx?.projects.forDirectory(dir)
+      const groupDir = proj?.worktree ?? dir
+      const k = pathKey(groupDir)
 
       if (agentsWindow.isProjectHidden(k)) continue
       const existing = projectMap.get(k)
@@ -428,16 +438,37 @@ export function AgentsSidebar() {
         continue
       }
 
-      const proj = ctx?.projects.forDirectory(dir)
-      const displayName = state.renamedProjectNames[k] || proj?.name?.trim() || getFilename(dir) || dir
+      const displayName = state.renamedProjectNames[k] || proj?.name?.trim() || getFilename(groupDir) || groupDir
 
       projectMap.set(k, {
         key: k,
-        directory: proj?.worktree ?? dir,
+        directory: groupDir,
         name: displayName,
         project: proj,
         items: [session],
       })
+    }
+
+    for (const session of state.archivedSessions) {
+      if (!matchesQuery(session, query)) continue
+      if (!archivedMap.has(session.id)) archivedMap.set(session.id, session)
+    }
+
+    const doneMap = new Map<string, SessionInfo>()
+    const archivedList = [...archivedMap.values()].sort(
+      (a, b) => (b.time.updated ?? b.time.created) - (a.time.updated ?? a.time.created),
+    )
+
+    for (const session of archivedList) {
+      doneMap.set(session.id, session)
+    }
+
+    if (filter !== "archived") {
+      for (const session of quickChats) {
+        if (!isSessionRunning(session.id) && !sessionNeedsAttention(session.id) && !doneMap.has(session.id)) {
+          doneMap.set(session.id, session)
+        }
+      }
     }
 
     const groups = [...projectMap.values()].sort((a, b) => {
@@ -452,7 +483,7 @@ export function AgentsSidebar() {
     return {
       quickChats,
       projects: groups,
-      done: doneSessions.length > 0 ? doneSessions : state.archivedSessions.slice(0, 12),
+      done: [...doneMap.values()],
     }
   })
 
@@ -506,10 +537,10 @@ export function AgentsSidebar() {
     tabs.select(tab)
   }
 
-  const beginRename = (session: SessionInfo) => {
+  const beginRename = (session: SessionInfo, rowKey: string) => {
     batch(() => {
       setState("openSessionMenuId", undefined)
-      setState("renamingId", session.id)
+      setState("renamingId", rowKey)
       setState("renameValue", formatTitle(session))
     })
   }
@@ -608,7 +639,7 @@ export function AgentsSidebar() {
       })
     }
 
-    void loadSessions()
+    void loadSessions({ includeArchived: true })
     showToast({
       variant: "default",
       title: archived ? tr("Session archived", "Sessão arquivada") : tr("Session restored", "Sessão restaurada"),
@@ -616,10 +647,10 @@ export function AgentsSidebar() {
     })
   }
 
-  const armDeleteSession = (session: SessionInfo) => {
+  const armDeleteSession = (rowKey: string) => {
     batch(() => {
       setState("openSessionMenuId", undefined)
-      setState("confirmDeleteId", session.id)
+      setState("confirmDeleteId", rowKey)
     })
   }
 
@@ -715,33 +746,34 @@ export function AgentsSidebar() {
     })
   }
 
-  const commitProjectRename = async (group: ProjectGroup) => {
-    if (state.renamingProjectDir !== group.directory) return
-    const nextName = state.renameProjectValue.trim()
-    setState("renamingProjectDir", undefined)
+  const renameProject = async (
+    target: { key: string; directory: string; name: string; project: Project | undefined },
+    nextNameRaw: string,
+  ): Promise<boolean> => {
+    const nextName = nextNameRaw.trim()
 
-    if (!nextName || nextName === group.name) return
+    if (!nextName || nextName === target.name) return false
     const ctx = workbench.activeServerCtx()
 
-    if (!ctx) return
+    if (!ctx) return false
 
-    const folderName = getFilename(group.directory) || group.directory
+    const folderName = getFilename(target.directory) || target.directory
     const persistedName = nextName === folderName ? "" : nextName
-    const resolvedProject = group.project ?? ctx.projects.forDirectory(group.directory)
+    const resolvedProject = target.project ?? ctx.projects.forDirectory(target.directory)
 
-    setState("busyProjectDir", group.directory)
+    setState("busyProjectDir", target.directory)
 
     const ok = await (async () => {
-      const target = resolvedProject ?? (await ctx.projects.add(group.directory))
+      const resolved = resolvedProject ?? (await ctx.projects.add(target.directory))
 
-      if (target?.id && target.id !== "global") {
-        const updated = await ctx.sdk.api.project.update({ projectID: target.id, name: persistedName })
+      if (resolved?.id && resolved.id !== "global") {
+        const updated = await ctx.sdk.api.project.update({ projectID: resolved.id, name: persistedName })
         ctx.sync.project.update(updated)
 
         return true
       }
 
-      ctx.sync.project.meta(group.directory, { name: persistedName })
+      ctx.sync.project.meta(target.directory, { name: persistedName })
 
       return true
     })().catch((err) => {
@@ -756,13 +788,22 @@ export function AgentsSidebar() {
 
     setState("busyProjectDir", undefined)
 
-    if (!ok) return
-    setState("renamedProjectNames", group.key, nextName)
+    if (!ok) return false
+    setState("renamedProjectNames", target.key, nextName)
     showToast({
       variant: "success",
       title: tr("Project renamed", "Projeto renomeado"),
       description: nextName,
     })
+
+    return true
+  }
+
+  const commitProjectRename = async (group: ProjectGroup) => {
+    if (state.renamingProjectDir !== group.directory) return
+    const nextName = state.renameProjectValue
+    setState("renamingProjectDir", undefined)
+    await renameProject(group, nextName)
   }
 
   const openProjectSettings = (group: ProjectGroup) => {
@@ -776,7 +817,7 @@ export function AgentsSidebar() {
     })
   }
 
-  const openProjectInAux = async (group: ProjectGroup, tab: "files" | "terminal" | "changes") => {
+  const openProjectInAux = async (group: ProjectGroup, tab: "files" | "terminal") => {
     const conn = workbench.activeServer() ?? servers.visible[0] ?? servers.list[0]
     const ctx = workbench.activeServerCtx()
 
@@ -803,6 +844,21 @@ export function AgentsSidebar() {
     agentsWindow.openAuxTab(tab)
   }
 
+  const openProjectGit = (group: ProjectGroup) => {
+    const conn = workbench.activeServer() ?? servers.visible[0] ?? servers.list[0]
+    const ctx = workbench.activeServerCtx()
+
+    setState("openProjectMenuKey", undefined)
+
+    if (conn) {
+      const serverKey = ServerConnection.key(conn)
+      layout.home.setSelection({ server: serverKey, directory: group.directory })
+      ctx?.projects.touch(group.directory)
+    }
+
+    navigate("/git")
+  }
+
   const revealProjectFolder = async (group: ProjectGroup) => {
     if (platform.revealPath) {
       await platform.revealPath(group.directory)
@@ -826,7 +882,12 @@ export function AgentsSidebar() {
     })
   }
 
-  const archiveProjectSessions = async (group: ProjectGroup) => {
+  const archiveProjectSessions = async (group: {
+    key: string
+    directory: string
+    name: string
+    items: readonly SessionInfo[]
+  }) => {
     const conn = workbench.activeServer()
     const ctx = workbench.activeServerCtx()
 
@@ -859,7 +920,7 @@ export function AgentsSidebar() {
       })
     }
 
-    void loadSessions()
+    void loadSessions({ includeArchived: true })
     showToast({
       variant: "default",
       title: tr("Project sessions archived", "Sessões do projeto arquivadas"),
@@ -867,19 +928,35 @@ export function AgentsSidebar() {
     })
   }
 
-  const hideProjectFromSidebar = (group: ProjectGroup) => {
+  const toggleProjectVisibility = (target: { key: string; directory: string; name: string }, hide: boolean) => {
     const ctx = workbench.activeServerCtx()
 
-    setState("openProjectMenuKey", undefined)
-
     if (!ctx) return
-    agentsWindow.hideProject(group.key)
-    ctx.projects.hide({ worktree: group.directory })
+
+    if (hide) {
+      agentsWindow.hideProject(target.key)
+      ctx.projects.hide({ worktree: target.directory })
+      showToast({
+        variant: "default",
+        title: tr("Project removed from sidebar", "Projeto ocultado da sidebar"),
+        description: target.name,
+      })
+
+      return
+    }
+
+    agentsWindow.unhideProject(target.key)
+    ctx.projects.touch(target.directory)
     showToast({
-      variant: "default",
-      title: tr("Project removed from sidebar", "Projeto removido da sidebar"),
-      description: group.name,
+      variant: "success",
+      title: tr("Project shown in sidebar", "Projeto exibido na sidebar"),
+      description: target.name,
     })
+  }
+
+  const hideProjectFromSidebar = (group: ProjectGroup) => {
+    setState("openProjectMenuKey", undefined)
+    toggleProjectVisibility(group, true)
   }
 
   const armDeleteProject = (group: ProjectGroup) => {
@@ -889,7 +966,12 @@ export function AgentsSidebar() {
     })
   }
 
-  const deleteProjectAndSessions = async (group: ProjectGroup) => {
+  const deleteProjectAndSessions = async (group: {
+    key: string
+    directory: string
+    name: string
+    items: readonly SessionInfo[]
+  }) => {
     const conn = workbench.activeServer()
     const ctx = workbench.activeServerCtx()
 
@@ -902,7 +984,11 @@ export function AgentsSidebar() {
     const allSessions = ctx.data.session.list()
     const matchingSessions = [
       ...group.items,
-      ...state.archivedSessions.filter((item) => pathKey(item.location.directory) === group.key),
+      ...state.archivedSessions.filter((item) => {
+        const ownerDir = ctx.projects.forDirectory(item.location.directory)?.worktree ?? item.location.directory
+
+        return pathKey(ownerDir) === group.key
+      }),
     ]
     const uniqueSessions = [...new Map(matchingSessions.map((item) => [item.id, item])).values()]
     const removedIDs: string[] = []
@@ -931,12 +1017,52 @@ export function AgentsSidebar() {
       })
     }
 
-    void loadSessions()
+    void loadSessions({ includeArchived: true })
     showToast({
       variant: "default",
       title: tr("Project removed & sessions deleted", "Projeto excluído da lista e sessões apagadas"),
       description: tr("Local files on disk were not modified.", "Os arquivos locais no disco não foram alterados."),
     })
+  }
+
+  const openProjectManager = () => {
+    void loadSessions({ includeArchived: true })
+    void dialog.show(() => (
+      <ProjectManagerDialog
+        sessions={mergedActiveSessions}
+        archivedSessions={() => state.archivedSessions}
+        renamedProjectNames={state.renamedProjectNames}
+        onRenameProject={(item, nextName) => renameProject(item, nextName)}
+        onDeleteProject={(item: ManagedProjectItem) =>
+          deleteProjectAndSessions({
+            key: item.key,
+            directory: item.directory,
+            name: item.name,
+            items: [...item.activeSessions, ...item.archivedSessions],
+          })
+        }
+        onArchiveProject={(item: ManagedProjectItem) =>
+          archiveProjectSessions({
+            key: item.key,
+            directory: item.directory,
+            name: item.name,
+            items: item.activeSessions,
+          })
+        }
+        onToggleVisibility={(item, hide) => toggleProjectVisibility(item, hide)}
+        onNewSession={(directory) => startNewSession(directory)}
+        onOpenSettings={(directory) => {
+          const conn = workbench.activeServer() ?? servers.visible[0] ?? servers.list[0]
+
+          if (!conn) return
+          settingsSurface.openProject({ server: ServerConnection.key(conn), project: directory })
+        }}
+        onRevealFolder={(directory) => revealProjectFolder({ key: pathKey(directory), directory, name: directory, project: undefined, items: [] })}
+        onAddProject={() => openAddProject()}
+        onAddProjectPath={(directory) => addProjectDirectory(directory)}
+        onClose={() => dialog.close()}
+      />
+    ))
   }
 
   const filterLabel = (mode: SessionFilterMode) => {
@@ -948,18 +1074,19 @@ export function AgentsSidebar() {
     return tr("All sessions", "Todas as sessões")
   }
 
-  const renderSessionRow = (session: () => SessionInfo) => {
+  const renderSessionRow = (session: () => SessionInfo, section: string) => {
     const active = () => {
       const r = activeRoute()
 
       return r.type === "session" && r.sessionId === session().id
     }
 
+    const rowKey = () => `${section}:${session().id}`
     const running = () => isSessionRunning(session().id)
     const attention = () => sessionNeedsAttention(session().id)
-    const isRenaming = () => state.renamingId === session().id
-    const isArmedDelete = () => state.confirmDeleteId === session().id
-    const isMenuOpen = () => state.openSessionMenuId === session().id
+    const isRenaming = () => state.renamingId === rowKey()
+    const isArmedDelete = () => state.confirmDeleteId === rowKey()
+    const isMenuOpen = () => state.openSessionMenuId === rowKey()
 
     return (
       <div
@@ -976,7 +1103,7 @@ export function AgentsSidebar() {
           e.stopPropagation()
           batch(() => {
             setState("openProjectMenuKey", undefined)
-            setState("openSessionMenuId", session().id)
+            setState("openSessionMenuId", rowKey())
           })
         }}
       >
@@ -1128,7 +1255,7 @@ export function AgentsSidebar() {
                 onOpenChange={(open) => {
                   batch(() => {
                     if (open) setState("openProjectMenuKey", undefined)
-                    setState("openSessionMenuId", open ? session().id : undefined)
+                    setState("openSessionMenuId", open ? rowKey() : undefined)
                   })
                 }}
               >
@@ -1149,7 +1276,7 @@ export function AgentsSidebar() {
                     <Menu.Item onSelect={() => openSession(session())}>
                       <span>{tr("Open session", "Abrir sessão")}</span>
                     </Menu.Item>
-                    <Menu.Item onSelect={() => beginRename(session())}>
+                    <Menu.Item onSelect={() => beginRename(session(), rowKey())}>
                       <span>{tr("Rename...", "Renomear...")}</span>
                     </Menu.Item>
                     <Menu.Item onSelect={() => void forkSession(session())}>
@@ -1164,7 +1291,7 @@ export function AgentsSidebar() {
                     </Menu.Item>
                     <Menu.Separator />
                     <Menu.Item
-                      onSelect={() => armDeleteSession(session())}
+                      onSelect={() => armDeleteSession(rowKey())}
                       class="text-v2-state-fg-danger"
                     >
                       <span>{tr("Delete session...", "Excluir sessão...")}</span>
@@ -1223,12 +1350,23 @@ export function AgentsSidebar() {
           <button
             type="button"
             data-slot="agents-sidebar-action"
-            data-active={location.pathname.startsWith("/git") ? "true" : "false"}
+            data-active={activeRoute().type === "git" ? "true" : "false"}
             onClick={() => navigate("/git")}
           >
             <span class="flex items-center gap-2">
               <GitBranchIcon size={14} class="text-v2-icon-icon-muted" />
               <span>Git</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            data-slot="agents-sidebar-action"
+            data-active="false"
+            onClick={openProjectManager}
+          >
+            <span class="flex items-center gap-2">
+              <ExplorerIcon size={14} class="text-v2-icon-icon-muted" />
+              <span>{tr("Projects", "Projetos")}</span>
             </span>
           </button>
         </div>
@@ -1344,7 +1482,7 @@ export function AgentsSidebar() {
               </Menu.Trigger>
               <Menu.Portal>
                 <Menu.Content style={{ "min-width": "190px" }}>
-                  <Menu.Item onSelect={() => void loadSessions()}>
+                  <Menu.Item onSelect={() => void loadSessions({ includeArchived: true })}>
                     <span>{tr("Refresh sessions", "Atualizar sessões")}</span>
                   </Menu.Item>
                   <Menu.Item onSelect={() => void startNewSession()}>
@@ -1352,6 +1490,9 @@ export function AgentsSidebar() {
                   </Menu.Item>
                   <Menu.Item onSelect={() => void openAddProject()}>
                     <span>{tr("Add project folder...", "Adicionar pasta de projeto...")}</span>
+                  </Menu.Item>
+                  <Menu.Item onSelect={openProjectManager}>
+                    <span>{tr("Manage projects...", "Gerenciar projetos...")}</span>
                   </Menu.Item>
                   <Menu.Separator />
                   <Menu.Item onSelect={() => agentsWindow.setGroupCollapsed("done", false)}>
@@ -1425,7 +1566,7 @@ export function AgentsSidebar() {
                 <button
                   type="button"
                   class="mt-1 underline"
-                  onClick={() => void loadSessions()}
+                  onClick={() => void loadSessions({ includeArchived: true })}
                 >
                   {tr("Retry", "Tentar novamente")}
                 </button>
@@ -1447,6 +1588,9 @@ export function AgentsSidebar() {
               />
               <SessionsIcon size={13} class="shrink-0 text-v2-icon-icon-muted" />
               <span class="min-w-0 flex-1 truncate">{tr("Chats", "Chats")}</span>
+              <Show when={groupedSessions().quickChats.length > 0}>
+                <span class="text-[10.5px] text-v2-text-text-faint">{groupedSessions().quickChats.length}</span>
+              </Show>
               <button
                 type="button"
                 class="flex size-5 items-center justify-center rounded opacity-0 group-hover:opacity-100 hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base"
@@ -1462,7 +1606,18 @@ export function AgentsSidebar() {
 
             <Show when={!agentsWindow.isGroupCollapsed("chats")}>
               <div class="flex flex-col gap-0.5 ps-3">
-                <Key each={groupedSessions().quickChats} by={(item) => item.id}>{(session) => renderSessionRow(session)}</Key>
+                <Show
+                  when={groupedSessions().quickChats.length > 0}
+                  fallback={
+                    <div class="px-2 py-1.5 text-[11px] text-v2-text-text-faint">
+                      {tr("No active chats", "Nenhum chat ativo")}
+                    </div>
+                  }
+                >
+                  <Key each={groupedSessions().quickChats} by={(item) => item.id}>
+                    {(session) => renderSessionRow(session, "chats")}
+                  </Key>
+                </Show>
               </div>
             </Show>
           </div>
@@ -1634,7 +1789,7 @@ export function AgentsSidebar() {
                                 <Menu.Item onSelect={() => void openProjectInAux(group(), "files")}>
                                   <span>{tr("Open files panel", "Abrir arquivos")}</span>
                                 </Menu.Item>
-                                <Menu.Item onSelect={() => void openProjectInAux(group(), "changes")}>
+                                <Menu.Item onSelect={() => openProjectGit(group())}>
                                   <span>{tr("View Git changes", "Ver alterações Git")}</span>
                                 </Menu.Item>
                                 <Menu.Item onSelect={() => void openProjectInAux(group(), "terminal")}>
@@ -1690,7 +1845,9 @@ export function AgentsSidebar() {
                           </button>
                         }
                       >
-                        <Key each={group().items} by={(item) => item.id}>{(session) => renderSessionRow(session)}</Key>
+                        <Key each={group().items} by={(item) => item.id}>
+                          {(session) => renderSessionRow(session, key())}
+                        </Key>
                       </Show>
                     </div>
                   </Show>
@@ -1724,11 +1881,13 @@ export function AgentsSidebar() {
                   when={groupedSessions().done.length > 0}
                   fallback={
                     <div class="px-2 py-1.5 text-[11px] text-v2-text-text-faint">
-                      {tr("No archived sessions", "Nenhuma sessão arquivada")}
+                      {tr("No completed sessions", "Nenhuma sessão concluída")}
                     </div>
                   }
                 >
-                  <Key each={groupedSessions().done} by={(item) => item.id}>{(session) => renderSessionRow(session)}</Key>
+                  <Key each={groupedSessions().done} by={(item) => item.id}>
+                    {(session) => renderSessionRow(session, "done")}
+                  </Key>
                 </Show>
               </div>
             </Show>

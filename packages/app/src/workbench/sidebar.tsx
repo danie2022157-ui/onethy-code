@@ -11,9 +11,6 @@ const ExplorerPanel = lazy(() =>
 const SearchPanel = lazy(() =>
   import("./panels/search-panel").then((mod) => ({ default: mod.SearchPanel })),
 )
-const GitPanel = lazy(() =>
-  import("./panels/git-panel").then((mod) => ({ default: mod.GitPanel })),
-)
 const AgentsPanel = lazy(() =>
   import("./panels/agents-panel").then((mod) => ({ default: mod.AgentsPanel })),
 )
@@ -36,7 +33,6 @@ const ModelsPanel = lazy(() =>
 const TITLE_MAP: Record<ActivityView, { en: string; pt: string }> = {
   explorer: { en: "Explorer", pt: "Explorer" },
   search: { en: "Global Search", pt: "Busca Global" },
-  git: { en: "Git & Worktrees", pt: "Git & Worktrees" },
   agents: { en: "Agents & Activity", pt: "Agentes & Atividade" },
   sessions: { en: "Sessions", pt: "Sessões" },
   mcp: { en: "MCP Servers", pt: "Servidores MCP" },
@@ -99,9 +95,6 @@ export function WorkbenchSidebar() {
               </Match>
               <Match when={workbench.activity() === "search"}>
                 <SearchPanel />
-              </Match>
-              <Match when={workbench.activity() === "git"}>
-                <GitPanel />
               </Match>
               <Match when={workbench.activity() === "agents"}>
                 <AgentsPanel />

@@ -10,6 +10,28 @@ export type PageEvent = Extract<PaneEvent, { type: "page" }>
 
 export type ShortcutEvent = Extract<PaneEvent, { type: "shortcut" }>
 
+export type CopilotEvent = Extract<PaneEvent, { type: "copilot" }>
+
+export type FindEvent = Extract<PaneEvent, { type: "find" }>
+
+export type DownloadEvent = Extract<PaneEvent, { type: "download" }>
+
+export type DialogEvent = Extract<PaneEvent, { type: "dialog" }>
+
+export type HealthEvent = Extract<PaneEvent, { type: "health" }>
+
+export type RecordEvent = Extract<PaneEvent, { type: "record" }>
+
+export type BookmarkInventory = {
+  readonly items: readonly { readonly id: string; readonly url: string; readonly title: string; readonly scope: string }[]
+  readonly ports: readonly { readonly port: number; readonly url: string; readonly label: string }[]
+}
+
+export type ProfileInventory = {
+  readonly activeProfileID: string
+  readonly profiles: readonly { readonly id: string; readonly name: string; readonly partition: string }[]
+}
+
 export type Zoom = "in" | "out" | "reset"
 
 export type Connection = ReturnType<typeof createConnection>
@@ -23,6 +45,20 @@ export type Registration = {
   zoom(tabID: Browser.TabID, zoom: Zoom): void
   site(tabID: Browser.TabID): Promise<{ cookies: number }>
   clearSite(tabID: Browser.TabID): Promise<void>
+  control(tabID: Browser.TabID, mode: "pause" | "resume" | "readonly" | "writable"): Promise<void>
+  resolveApproval(id: string, decision: "once" | "always" | "deny"): Promise<void>
+  resolveHandoff(id: string, note?: string): Promise<void>
+  openIncognito(url?: string): Promise<void>
+  profiles(action: "list" | "select" | "create" | "delete", opts?: { id?: string; name?: string }): Promise<ProfileInventory>
+  devtools(tabID: Browser.TabID, action: "toggle" | "open" | "close"): Promise<void>
+  inspectData(tabID: Browser.TabID, kind: "console" | "network" | "storage"): Promise<unknown>
+  findInPage(tabID: Browser.TabID, text: string, opts?: { forward?: boolean; findNext?: boolean; stop?: boolean }): Promise<void>
+  openDownload(path: string, action: "open" | "reveal"): Promise<void>
+  networkDetail(tabID: Browser.TabID, requestID: string): Promise<unknown>
+  errorSnapshot(tabID: Browser.TabID): Promise<{ summary: string }>
+  throttle(tabID: Browser.TabID, preset: "online" | "fast3g" | "slow3g" | "offline"): Promise<void>
+  bookmarks(action: "list" | "toggle" | "remove", opts?: { url?: string; title?: string; id?: string }): Promise<BookmarkInventory>
+  record(tabID: Browser.TabID, action: "start" | "stop" | "clear"): Promise<void>
   close(): void
 }
 
@@ -62,6 +98,12 @@ export function createConnection(input: {
   shortcut: (event: ShortcutEvent) => void
   /** The user put keyboard focus in a page. */
   focused: () => void
+  copilot?: (event: CopilotEvent) => void
+  find?: (event: FindEvent) => void
+  download?: (event: DownloadEvent) => void
+  dialog?: (event: DialogEvent) => void
+  health?: (event: HealthEvent) => void
+  record?: (event: RecordEvent) => void
 }) {
   const state: ConnectionState = { browser: null, embeds: {}, suspended: false }
   let disposed = false
@@ -164,6 +206,18 @@ export function createConnection(input: {
 
         if (event.type === "focused") return input.focused()
 
+        if (event.type === "copilot") return input.copilot?.(event)
+
+        if (event.type === "find") return input.find?.(event)
+
+        if (event.type === "download") return input.download?.(event)
+
+        if (event.type === "dialog") return input.dialog?.(event)
+
+        if (event.type === "health") return input.health?.(event)
+
+        if (event.type === "record") return input.record?.(event)
+
         if (event.type === "embed") {
           state.embeds = { ...state.embeds, [event.tabID]: event.embed }
 
@@ -258,6 +312,31 @@ export function createConnection(input: {
     /** The page's site data; undefined while no registration can answer. */
     site: (tabID: Browser.TabID) => state.registration?.site(tabID),
     clearSite: (tabID: Browser.TabID) => state.registration?.clearSite(tabID),
+    control: (tabID: Browser.TabID, mode: "pause" | "resume" | "readonly" | "writable") =>
+      state.registration?.control(tabID, mode),
+    resolveApproval: (id: string, decision: "once" | "always" | "deny") =>
+      state.registration?.resolveApproval(id, decision),
+    resolveHandoff: (id: string, note?: string) => state.registration?.resolveHandoff(id, note),
+    openIncognito: (url?: string) => state.registration?.openIncognito(url),
+    profiles: (action: "list" | "select" | "create" | "delete", opts?: { id?: string; name?: string }) =>
+      state.registration?.profiles(action, opts),
+    devtools: (tabID: Browser.TabID, action: "toggle" | "open" | "close") =>
+      state.registration?.devtools(tabID, action),
+    inspectData: (tabID: Browser.TabID, kind: "console" | "network" | "storage") =>
+      state.registration?.inspectData(tabID, kind),
+    findInPage: (
+      tabID: Browser.TabID,
+      text: string,
+      opts?: { forward?: boolean; findNext?: boolean; stop?: boolean },
+    ) => state.registration?.findInPage(tabID, text, opts),
+    openDownload: (path: string, action: "open" | "reveal") => state.registration?.openDownload(path, action),
+    networkDetail: (tabID: Browser.TabID, requestID: string) => state.registration?.networkDetail(tabID, requestID),
+    errorSnapshot: (tabID: Browser.TabID) => state.registration?.errorSnapshot(tabID),
+    throttle: (tabID: Browser.TabID, preset: "online" | "fast3g" | "slow3g" | "offline") =>
+      state.registration?.throttle(tabID, preset),
+    bookmarks: (action: "list" | "toggle" | "remove", opts?: { url?: string; title?: string; id?: string }) =>
+      state.registration?.bookmarks(action, opts),
+    record: (tabID: Browser.TabID, action: "start" | "stop" | "clear") => state.registration?.record(tabID, action),
     dispose() {
       disposed = true
       clearTimeout(retry)
@@ -307,6 +386,49 @@ function open(
     },
     site: (tabID) => ready.then(() => client.site({ binding, tabID })),
     clearSite: (tabID) => ready.then(() => client.clearSite({ binding, tabID })),
+    control: (tabID, mode) => ready.then(() => client.control({ binding, tabID, mode })),
+    resolveApproval: (id, decision) => ready.then(() => client.resolveApproval({ binding, id, decision })),
+    resolveHandoff: (id, note) =>
+      ready.then(() => client.resolveHandoff(note === undefined ? { binding, id } : { binding, id, note })),
+    openIncognito: (url) => ready.then(() => client.openIncognito(url === undefined ? { binding } : { binding, url })),
+    profiles: (action, opts) =>
+      ready.then(() =>
+        client.profiles({
+          binding,
+          action,
+          ...(opts?.id !== undefined ? { id: opts.id } : {}),
+          ...(opts?.name !== undefined ? { name: opts.name } : {}),
+        }),
+      ),
+    devtools: (tabID, action) => ready.then(() => client.devtools({ binding, tabID, action })),
+    inspectData: (tabID, kind) => ready.then(async () => (await client.inspectData({ binding, tabID, kind })).data),
+    findInPage: (tabID, text, opts) =>
+      ready.then(() =>
+        client.findInPage({
+          binding,
+          tabID,
+          text,
+          ...(opts?.forward !== undefined ? { forward: opts.forward } : {}),
+          ...(opts?.findNext !== undefined ? { findNext: opts.findNext } : {}),
+          ...(opts?.stop !== undefined ? { stop: opts.stop } : {}),
+        }),
+      ),
+    openDownload: (path, action) => ready.then(() => client.openDownload({ binding, path, action })),
+    networkDetail: (tabID, requestID) =>
+      ready.then(async () => (await client.networkDetail({ binding, tabID, requestID })).data),
+    errorSnapshot: (tabID) => ready.then(() => client.errorSnapshot({ binding, tabID })),
+    throttle: (tabID, preset) => ready.then(() => client.throttle({ binding, tabID, preset })),
+    bookmarks: (action, opts) =>
+      ready.then(() =>
+        client.bookmarks({
+          binding,
+          action,
+          ...(opts?.url !== undefined ? { url: opts.url } : {}),
+          ...(opts?.title !== undefined ? { title: opts.title } : {}),
+          ...(opts?.id !== undefined ? { id: opts.id } : {}),
+        }),
+      ),
+    record: (tabID, action) => ready.then(() => client.record({ binding, tabID, action })),
     close() {
       if (status.closed) return
       status.closed = true

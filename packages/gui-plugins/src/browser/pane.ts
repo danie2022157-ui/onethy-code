@@ -7,10 +7,15 @@ import { Deferred, Effect, ManagedRuntime, Queue, Schedule, Schema, Stream } fro
 import { HttpClient, HttpClientRequest } from "effect/http"
 import type { BuiltinMainStorage } from "@opencode/plugin/gui/builtin"
 import type { Embeds, Persisted, ServerEndpoints, Windows } from "@opencode/plugin/gui/main"
+import { createAccessGuardStorage } from "./access-guard"
+import { createBrowserBookmarkStorage } from "./bookmarks"
 import { createBrowserPage, type BrowserPage, type Shared } from "./chromium"
 import { browserFailure } from "./errors"
 import { createBrowserNetwork, type BrowserNetwork } from "./network"
+import { startPlaywrightMcpBridge } from "./playwright-mcp-bridge"
 import { destinationOrigin, fileURLWithin, refusal } from "./policy"
+import { scanLocalPorts } from "./ports"
+import { createBrowserProfileStorage } from "./profiles"
 import { createRefs } from "./refs"
 import type { PaneEvent } from "./ipc"
 import { createBrowserRestoreStore } from "./restore"
@@ -52,7 +57,66 @@ export function createBrowserPane(input: {
   readonly emit: (window: number, value: { readonly binding: string; readonly event: PaneEvent }) => void
 }) {
   const entries = new Map<string, Entry>()
+  const guardedPartitions = new Set<string>()
+  const downloads = new Set<string>()
   const restore = createBrowserRestoreStore(input.storage)
+  const profiles = createBrowserProfileStorage(input.storage)
+  const bookmarks = createBrowserBookmarkStorage(input.storage)
+
+  const emitCopilot = (
+    entry: Entry,
+    tabID?: Browser.TabID,
+    action?: Extract<PaneEvent, { type: "copilot" }>["action"],
+  ) => {
+    const controlMode = tabID ? guard.tabMode(tabID) : "idle"
+    const approval = guard.pendingApproval()
+    const handoff = guard.pendingHandoff()
+    const event: PaneEvent = {
+      type: "copilot",
+      controlMode,
+      approval: approval ?? null,
+      handoff: handoff ?? null,
+    }
+    if (tabID) {
+      publish(entry, { ...event, tabID, ...(action ? { action } : {}) })
+      return
+    }
+    publish(entry, action ? { ...event, action } : event)
+  }
+
+  const ensureFileGuard = (partitionName: string) => {
+    if (guardedPartitions.has(partitionName)) return
+    guardedPartitions.add(partitionName)
+    electron.session
+      .fromPartition(partitionName)
+      .webRequest.onBeforeRequest({ urls: ["file://*/*"] }, (details, callback) => {
+        const roots = Array.from(entries.values())
+          .filter((item) => item.partition === partitionName || item.tabs.size > 0)
+          .flatMap((item) => item.fileRoots)
+        callback({ cancel: !fileURLWithin(details.url, roots) })
+      })
+  }
+
+  const guard = createAccessGuardStorage(input.storage, {
+    onStateChange: (tabID) => {
+      for (const item of entries.values()) {
+        if (item.tabs.has(tabID) || item.pages.has(tabID)) {
+          publishState(item)
+          emitCopilot(item, tabID)
+        }
+      }
+    },
+    onApprovalChanged: () => {
+      for (const item of entries.values()) {
+        emitCopilot(item, item.focusedTabID ?? undefined)
+      }
+    },
+    onHandoffChanged: () => {
+      for (const item of entries.values()) {
+        emitCopilot(item, item.focusedTabID ?? undefined)
+      }
+    },
+  })
   const shared: Shared = { ref: createRefs(input.refs) }
   // Page disposals in flight. Finishing a trace or CPU profile can hold a page open, and the pane's own disposal waits
   // for them so a replacement never starts beside old pages still recording.
@@ -85,6 +149,7 @@ export function createBrowserPane(input: {
         focusedTabID: saved.focusedTabID,
       }
 
+      const activeProfile = profiles.active()
       const entry: Entry = {
         binding,
         window,
@@ -106,18 +171,14 @@ export function createBrowserPane(input: {
           ]),
         ),
         focusedTabID: previous.focusedTabID,
-        partition: `opencode-browser-${crypto.randomUUID()}`,
+        partition: activeProfile.partition,
         storageKey,
         fileRoots: [],
       }
 
       // Navigation guards cover documents; subresources (img, script, fetch) also must not read
-      // file: URLs outside the roots. One listener per partition covers every page in this attachment.
-      electron.session
-        .fromPartition(entry.partition)
-        .webRequest.onBeforeRequest({ urls: ["file://*/*"] }, (details, callback) =>
-          callback({ cancel: !fileURLWithin(details.url, entry.fileRoots) }),
-        )
+      // file: URLs outside the roots. Registered once per partition.
+      ensureFileGuard(entry.partition)
       // "unsupported" means the server has no browser plugin; the renderer stops retrying.
       let reason: "browser.pane.unsupported" | "browser.pane.replaced" | "browser.pane.suspended" | undefined
       let attached = false
@@ -229,6 +290,12 @@ export function createBrowserPane(input: {
 
                   if (message.type === "attached") {
                     attached = true
+                    startPlaywrightMcpBridge({
+                      server: { url: server.url, headers: server.headers },
+                      location: options.location,
+                      execute: (action, files = []) => execute(entry, { action, files }, entry.abort.signal, true),
+                      signal: entry.abort.signal,
+                    })
 
                     return entry.registered.resolve()
                   }
@@ -281,7 +348,14 @@ export function createBrowserPane(input: {
               receive,
               Stream.fromQueue(outbound).pipe(Stream.runForEach((send) => send)),
               Deferred.await(connected).pipe(
-                Effect.andThen(rpc.attach({ ...attachment, version: 4 }, options)),
+                Effect.andThen(
+                  rpc.attach({ ...attachment, version: 5 }, options).pipe(
+                    Effect.catchIf(
+                      (error) => error instanceof Object && "type" in error && error.type === "rpc.invalid_input",
+                      () => rpc.attach({ ...attachment, version: 4 }, options),
+                    ),
+                  ),
+                ),
                 Effect.tap((result) =>
                   Effect.sync(() => {
                     if (result === "replaced") reason = "browser.pane.replaced"
@@ -334,8 +408,161 @@ export function createBrowserPane(input: {
     async clearSite(window: number, binding: string, tabID: Browser.TabID) {
       await owned(window, binding).pages.get(tabID)?.clearSite()
     },
+    control(window: number, binding: string, tabID: Browser.TabID, mode: "pause" | "resume" | "readonly" | "writable") {
+      const entry = owned(window, binding)
+      if (mode === "pause") {
+        guard.pauseTab(tabID)
+        entry.pages.get(tabID)?.showAgentOverlay({ kind: "clear" })
+      }
+      if (mode === "resume") guard.resumeTab(tabID)
+      if (mode === "readonly") guard.setReadOnly(tabID, true)
+      if (mode === "writable") guard.setReadOnly(tabID, false)
+      emitCopilot(entry, tabID)
+    },
+    resolveApproval(window: number, binding: string, id: string, decision: "once" | "always" | "deny") {
+      const entry = owned(window, binding)
+      guard.resolveApproval(id, decision)
+      emitCopilot(entry, entry.focusedTabID ?? undefined)
+    },
+    resolveHandoff(window: number, binding: string, id: string, note?: string) {
+      const entry = owned(window, binding)
+      guard.resolveHandoffById(id, true, note)
+      emitCopilot(entry, entry.focusedTabID ?? undefined)
+    },
+    async openIncognito(window: number, binding: string, url?: string) {
+      const entry = owned(window, binding)
+      await entry.registered.promise
+      if (entries.get(binding) !== entry) throw new Error("browser.pane.unavailable")
+      const partition = profiles.incognitoPartition()
+      ensureFileGuard(partition)
+      const page = create(entry, true, undefined, undefined, { partition, incognito: true, profile: "incognito" })
+      focus(entry, page.state().id)
+      await page.ready
+      if (url) {
+        await page.execute({ action: { type: "navigate", tabID: page.state().id, url }, files: [] }, new AbortController().signal)
+      }
+      publishState(entry)
+    },
+    profiles(
+      window: number,
+      binding: string,
+      opts: { action: "list" | "select" | "create" | "delete"; id?: string; name?: string },
+    ) {
+      const entry = owned(window, binding)
+      if (opts.action === "select" && opts.id) {
+        profiles.setActive(opts.id)
+      }
+      if (opts.action === "create" && opts.name) {
+        profiles.create(opts.name)
+      }
+      if (opts.action === "delete" && opts.id) {
+        profiles.remove(opts.id)
+      }
+      const active = profiles.active()
+      entry.partition = active.partition
+      ensureFileGuard(entry.partition)
+      return {
+        activeProfileID: active.id,
+        profiles: profiles.list().map((item) => ({ id: item.id, name: item.name, partition: item.partition })),
+      }
+    },
+    devtools(window: number, binding: string, tabID: Browser.TabID, action: "toggle" | "open" | "close") {
+      owned(window, binding).pages.get(tabID)?.openDevTools(action)
+    },
+    async inspectData(window: number, binding: string, tabID: Browser.TabID, kind: "console" | "network" | "storage") {
+      const page = owned(window, binding).pages.get(tabID)
+      const data = page ? await page.inspectData(kind) : null
+      return { data }
+    },
+    findInPage(
+      window: number,
+      binding: string,
+      tabID: Browser.TabID,
+      text: string,
+      opts?: { forward?: boolean; findNext?: boolean; stop?: boolean },
+    ) {
+      owned(window, binding).pages.get(tabID)?.findInPage(text, opts)
+    },
+    async openDownload(window: number, binding: string, filePath: string, action: "open" | "reveal") {
+      owned(window, binding)
+      if (!downloads.has(filePath)) throw new Error("Download file is unavailable.")
+      if (action === "open") {
+        await electron.shell.openPath(filePath)
+        return
+      }
+      electron.shell.showItemInFolder(filePath)
+    },
+    async networkDetail(window: number, binding: string, tabID: Browser.TabID, requestID: string) {
+      const page = owned(window, binding).pages.get(tabID)
+      const data = page ? await page.inspectNetworkRequest(requestID) : null
+
+      return { data }
+    },
+    errorSnapshot(window: number, binding: string, tabID: Browser.TabID) {
+      const page = owned(window, binding).pages.get(tabID)
+
+      return { summary: page ? page.errorSnapshot() : "No page loaded." }
+    },
+    async throttle(
+      window: number,
+      binding: string,
+      tabID: Browser.TabID,
+      preset: "online" | "fast3g" | "slow3g" | "offline",
+    ) {
+      await owned(window, binding).pages.get(tabID)?.setNetworkThrottle(preset)
+    },
+    async bookmarks(
+      window: number,
+      binding: string,
+      opts: { action: "list" | "toggle" | "remove"; url?: string; title?: string; id?: string },
+    ) {
+      const entry = owned(window, binding)
+      const scope = entry.fileRoots[0] ?? "global"
+
+      if (opts.action === "toggle" && opts.url) {
+        bookmarks.toggle({ url: opts.url, title: opts.title ?? opts.url, scope })
+      }
+
+      if (opts.action === "remove" && opts.id) {
+        bookmarks.remove(opts.id)
+      }
+
+      const ports = await scanLocalPorts().catch(() => [])
+
+      return {
+        items: bookmarks.list(scope).map((item) => ({
+          id: item.id,
+          url: item.url,
+          title: item.title,
+          scope: item.scope,
+        })),
+        ports: [...ports],
+      }
+    },
+    async record(window: number, binding: string, tabID: Browser.TabID, action: "start" | "stop" | "clear") {
+      const entry = owned(window, binding)
+      const page = entry.pages.get(tabID)
+
+      if (action === "start") {
+        await page?.setRecording(true)
+        publish(entry, { type: "record", tabID, recording: true })
+
+        return
+      }
+
+      if (action === "stop") {
+        await page?.setRecording(false)
+        publish(entry, { type: "record", tabID, recording: false })
+
+        return
+      }
+
+      publish(entry, { type: "record", tabID, recording: false })
+    },
     async command(window: number, binding: string, command: Browser.Action) {
       const entry = owned(window, binding)
+      await entry.registered.promise
+      if (entries.get(binding) !== entry) throw new Error("browser.pane.unavailable")
       const url = command.type === "navigate" || command.type === "tabs.open" ? command.url : undefined
       // The window explains a refused address by its code; the agent's commands get main's own message instead.
       const reason = url === undefined ? undefined : refusal(url, { fileRoots: entry.fileRoots })
@@ -343,7 +570,7 @@ export function createBrowserPane(input: {
       if (reason) throw new Error(reason)
       // A navigation that the next one replaced, such as a second submit or a redirect, rejects with ERR_ABORTED while
       // the tab goes on loading. It is not a failed request; a page that fails to load reports its own error.
-      await execute(entry, { action: command, files: [] }, new AbortController().signal).catch((error: Error) => {
+      await execute(entry, { action: command, files: [] }, new AbortController().signal, false).catch((error: Error) => {
         if (!("code" in error) || error.code !== "ERR_ABORTED") throw error
       })
     },
@@ -410,6 +637,7 @@ export function createBrowserPane(input: {
     })
     entry.pages.delete(tabID)
     entry.tabs.delete(tabID)
+    guard.clearTab(tabID)
 
     if (focused) entry.focusedTabID = entry.tabs.keys().next().value ?? null
 
@@ -465,7 +693,21 @@ export function createBrowserPane(input: {
     if (page) return page
     const tab = entry.tabs.get(tabID)
 
-    return tab ? create(entry, true, undefined, tab) : undefined
+    if (!tab) return undefined
+
+    if (!entry.network) {
+      void entry.registered.promise
+        .then(() => {
+          if (entries.get(entry.binding) !== entry || entry.pages.has(tabID)) return
+          const restored = entry.tabs.get(tabID)
+          if (restored) create(entry, true, undefined, restored)
+        })
+        .catch(() => undefined)
+
+      return undefined
+    }
+
+    return create(entry, true, undefined, tab)
   }
 
   function create(
@@ -473,9 +715,14 @@ export function createBrowserPane(input: {
     initialize = true,
     popupOptions?: Electron.BrowserWindowConstructorOptions,
     restore?: Browser.Tab,
+    overrides?: { partition?: string; incognito?: boolean; profile?: string },
   ) {
     if (!entry.network) throw new Error("Browser network is not ready; no tab was opened.")
     const id = restore?.id ?? Browser.TabID.make(`tab_${crypto.randomUUID()}`)
+    const partition = overrides?.partition ?? (restore?.incognito ? profiles.incognitoPartition() : entry.partition)
+    const incognito = overrides?.incognito ?? restore?.incognito ?? false
+    const profile = overrides?.profile ?? restore?.profile ?? profiles.active().id
+    ensureFileGuard(partition)
 
     const fail = () => {
       if (entry.pages.has(id)) void closePage(entry, id, "page_crashed").catch(() => undefined)
@@ -483,8 +730,26 @@ export function createBrowserPane(input: {
 
     const page = createBrowserPage(entry.win, {
       id,
-      partition: entry.partition,
+      partition,
       network: entry.network,
+      incognito,
+      profile,
+      controlMode: () => guard.tabMode(id),
+      checkPermission: (url, permission) => guard.checkSitePermission(id, url, permission),
+      onSitePermission: (origin, permission, grant) => guard.setSitePermission(origin, permission, grant),
+      onDownload: (info) => {
+        if (info.savePath) downloads.add(info.savePath)
+        publish(entry, { type: "download", tabID: id, ...info })
+      },
+      onFindResult: (result) => publish(entry, { type: "find", tabID: id, ...result }),
+      onDialog: (dialog) => publish(entry, { type: "dialog", tabID: id, dialog }),
+      onHealth: (health) => publish(entry, { type: "health", tabID: id, ...health }),
+      onRecordedStep: (step) => publish(entry, { type: "record", tabID: id, recording: true, step }),
+      onOpenLink: (url) => {
+        void execute(entry, { action: { type: "tabs.open", url }, files: [] }, new AbortController().signal, false).catch(
+          () => undefined,
+        )
+      },
       initialize,
       restore,
       popupOptions,
@@ -536,7 +801,19 @@ export function createBrowserPane(input: {
     return page
   }
 
-  async function execute(entry: Entry, command: Browser.Command, signal: AbortSignal) {
+  function jsonResult(value: unknown, files: readonly Browser.File[] = []): Browser.Result {
+    return {
+      value: Schema.decodeUnknownSync(Schema.Json)(value),
+      files: [...files],
+    }
+  }
+
+  async function execute(
+    entry: Entry,
+    command: Browser.Command,
+    signal: AbortSignal,
+    enforceGuard = true,
+  ): Promise<Browser.Result> {
     const action = command.action
 
     if (signal.aborted)
@@ -544,27 +821,35 @@ export function createBrowserPane(input: {
         "Browser request was cancelled. Do not repeat a mutating action until you have inspected its outcome.",
       )
 
-    if (action.type === "tabs.list") return { value: inventory(entry), files: [] }
+    if (action.type === "tabs.list") return jsonResult(inventory(entry))
 
     if (action.type === "preview") {
       // The renderer owns file tabs; it resolves the path against the session's workspace.
       report(entry, { type: "preview", path: action.path })
 
-      return { value: { path: action.path }, files: [] }
+      return jsonResult({ path: action.path })
     }
 
     if (action.type === "tabs.open") {
       const page = create(entry)
+      const tabID = page.state().id
 
-      if (action.focus !== false) focus(entry, page.state().id)
+      if (action.focus !== false) focus(entry, tabID)
       await page.ready
 
       // A new page already loads about:blank, so only another address needs a navigation.
-      if (action.url !== undefined)
-        await page.execute({ action: { type: "navigate", tabID: page.state().id, url: action.url }, files: [] }, signal)
+      if (action.url !== undefined) {
+        if (enforceGuard) {
+          await guard.guardCommand({ tabID, action, signal }).catch(async (error: unknown) => {
+            if (page.state().url === "about:blank") await closePage(entry, tabID).catch(() => undefined)
+            throw error
+          })
+        }
+        await page.execute({ action: { type: "navigate", tabID, url: action.url }, files: [] }, signal)
+      }
       publishState(entry)
 
-      return { value: page.state(), files: [] }
+      return jsonResult(page.state())
     }
 
     const tab = inventory(entry).tabs.find((tab) => tab.id === action.tabID)
@@ -577,21 +862,91 @@ export function createBrowserPane(input: {
     if (action.type === "tabs.focus") {
       focus(entry, action.tabID)
 
-      return { value: tab, files: [] }
+      return jsonResult(tab)
     }
 
     if (action.type === "tabs.close") {
       await closePage(entry, action.tabID)
 
-      return { value: inventory(entry), files: [] }
+      return jsonResult(inventory(entry))
     }
 
-    const page = entry.pages.get(action.tabID) ?? create(entry, true, undefined, tab)
-    await page.ready
-    const result = await page.execute(command, signal)
-    publishState(entry)
+    if (action.type === "handoff.request") {
+      const outcome = await guard.requestHandoff(action.tabID, action.reason, action.message, signal)
+      const current = inventory(entry).tabs.find((item) => item.id === action.tabID) ?? tab
+      return jsonResult({
+        tab: current,
+        resumed: outcome.resumed,
+        ...(outcome.note !== undefined ? { note: outcome.note } : {}),
+      })
+    }
 
-    return result
+    const actionID = crypto.randomUUID()
+    if (enforceGuard) {
+      if (action.type === "navigate") focus(entry, action.tabID)
+      await guard.guardCommand({ tabID: action.tabID, currentUrl: tab.url, action, signal })
+      guard.setAgentActive(action.tabID, true)
+      emitCopilot(entry, action.tabID, {
+        id: actionID,
+        method: action.type,
+        label: describeAction(action),
+        status: "running",
+        timestamp: Date.now(),
+      })
+    }
+
+    try {
+      const page = entry.pages.get(action.tabID) ?? create(entry, true, undefined, tab)
+      await page.ready
+      const result = await page.execute(command, signal)
+      publishState(entry)
+      if (enforceGuard) {
+        const shouldCaptureThumb =
+          action.type === "click" ||
+          action.type === "fill" ||
+          action.type === "fill_form" ||
+          action.type === "navigate" ||
+          action.type === "select" ||
+          action.type === "check" ||
+          action.type === "scroll"
+        const thumbnail = shouldCaptureThumb ? await page.captureThumbnail().catch(() => undefined) : undefined
+        const doneAction: Extract<PaneEvent, { type: "copilot" }>["action"] = {
+          id: actionID,
+          method: action.type,
+          label: describeAction(action),
+          status: "done",
+          timestamp: Date.now(),
+        }
+        emitCopilot(
+          entry,
+          action.tabID,
+          thumbnail ? { ...doneAction, thumbnail } : doneAction,
+        )
+      }
+
+      return result
+    } catch (cause) {
+      if (enforceGuard) {
+        emitCopilot(entry, action.tabID, {
+          id: actionID,
+          method: action.type,
+          label: describeAction(action),
+          status: "error",
+          timestamp: Date.now(),
+        })
+      }
+      throw cause
+    } finally {
+      if (enforceGuard) {
+        guard.setAgentActive(action.tabID, false)
+      }
+    }
+  }
+
+  function describeAction(action: Browser.Action) {
+    if ("url" in action && action.url) return `${action.type} ${action.url.slice(0, 64)}`
+    if ("ref" in action && action.ref) return `${action.type} ${action.ref}`
+    return action.type
   }
 
   function focus(entry: Entry, tabID: Browser.TabID) {

@@ -140,8 +140,10 @@ const cleanupLayer = Layer.effectDiscard(
   Effect.gen(function* () {
     const fs = yield* FSUtil.Service
     const global = yield* Global.Service
-    yield* cleanup(fs, path.join(global.data, DIRECTORY)).pipe(
-      Effect.repeat(Schedule.spaced(Duration.hours(1))),
+    yield* Effect.sleep(Duration.seconds(30)).pipe(
+      Effect.andThen(
+        cleanup(fs, path.join(global.data, DIRECTORY)).pipe(Effect.repeat(Schedule.spaced(Duration.hours(1)))),
+      ),
       Effect.forkScoped,
     )
   }),

@@ -11,7 +11,7 @@ import { showToast } from "@opencode/ui/toast"
 import { Tooltip } from "@opencode/ui/tooltip"
 import { createEventListener } from "@solid-primitives/event-listener"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
-import { createMemo, For, on, onCleanup, Show, type Accessor, type JSX } from "solid-js"
+import { createMemo, createSignal, For, on, onCleanup, Show, type Accessor, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import type { Browser } from "@opencode/plugin-browser/rpc"
 import {
@@ -23,11 +23,16 @@ import {
   type SessionScreen,
 } from "@opencode/plugin/gui"
 import { addressParts, connection, loopback, resolveAddress, searches } from "./address"
+import { BookmarksBar } from "./bookmarks-bar"
 import { commentNote, pageNote } from "./comment"
+import type { BookmarkInventory, ProfileInventory } from "./connection"
+import { DevToolsDrawer } from "./devtools-drawer"
 import { bare, completes, highlight, suggest, type Visit } from "./history"
 import type { Model } from "./model"
 import type { PaneElement } from "./ipc"
 import { PageIcon } from "./page-icon"
+import { RecorderDrawer } from "./recorder-drawer"
+import { ViewportBar, type ViewportConfig } from "./viewport-bar"
 
 type PaneState = {
   /** The address field's text while the user edits it, and the submitted address it keeps afterwards. */
@@ -172,6 +177,153 @@ export default function SessionBrowserPane(props: {
   let box: HTMLDivElement | undefined
   let input: HTMLInputElement | undefined
   let anchor: HTMLFormElement | undefined
+  let findInput: HTMLInputElement | undefined
+
+  const [viewportOpen, setViewportOpen] = createSignal(false)
+  const [devtoolsOpen, setDevtoolsOpen] = createSignal(false)
+  const [timelineOpen, setTimelineOpen] = createSignal(false)
+  const [recorderOpen, setRecorderOpen] = createSignal(false)
+  const [bookmarksVisible, setBookmarksVisible] = createSignal(true)
+  const [bookmarksData, setBookmarksData] = createSignal<BookmarkInventory | undefined>(undefined)
+  const [previewThumb, setPreviewThumb] = createSignal<string | undefined>(undefined)
+  const [findOpen, setFindOpen] = createSignal(false)
+  const [findQuery, setFindQuery] = createSignal("")
+  const [handoffNote, setHandoffNote] = createSignal("")
+  const [dialogPrompt, setDialogPrompt] = createSignal("")
+  const [profileList, setProfileList] = createSignal<ProfileInventory | undefined>(undefined)
+  const [profileCreating, setProfileCreating] = createSignal(false)
+  const [profileName, setProfileName] = createSignal("")
+
+  const copilot = () => props.model.copilot(props.session)
+  const controlMode = () => state()?.controlMode ?? copilot()?.controlMode ?? "idle"
+  const approval = () => copilot()?.approval ?? null
+  const handoff = () => copilot()?.handoff ?? null
+  const timeline = () => copilot()?.timeline ?? []
+  const recorder = () => props.model.recorder(props.session)
+  const downloads = () => props.model.downloads(props.session)
+  const activeDownload = () => downloads().some((item) => item.state === "progressing")
+  const health = () => {
+    const tab = state()
+
+    return tab ? props.model.health(props.session, tab.id) : undefined
+  }
+  const errorCount = () => (health()?.consoleErrors ?? 0) + (health()?.networkErrors ?? 0)
+  const isBookmarked = () => (bookmarksData()?.items ?? []).some((item) => item.url === address())
+  const activeDialog = () => {
+    const tab = state()
+
+    return tab ? props.model.dialog(props.session, tab.id) : null
+  }
+  const findResult = () => {
+    const tab = state()
+
+    return tab ? props.model.findResult(props.session, tab.id) : undefined
+  }
+
+  createKeyed(activeDialog, (current) => setDialogPrompt(current.defaultValue))
+
+  const refreshBookmarks = () => {
+    void props.model
+      .bookmarks(props.session, "list")
+      ?.then((next) => setBookmarksData(next))
+      .catch(() => undefined)
+  }
+
+  createKeyed(
+    () => (props.model.attached(props.session) ? props.session.key : undefined),
+    () => refreshBookmarks(),
+  )
+
+  const toggleBookmark = () => {
+    const url = address()
+    const tab = state()
+
+    if (!url || !tab) return
+    void props.model
+      .bookmarks(props.session, "toggle", { url, title: tab.title || url })
+      ?.then((next) => setBookmarksData(next))
+      .catch(() => undefined)
+  }
+
+  const sendErrorsToAI = async () => {
+    const tab = state()
+
+    if (!tab) return
+    const result = await props.model.errorSnapshot(props.session, tab.id)?.catch(() => undefined)
+
+    if (!result?.summary) return
+    props.screen.composer.attach(
+      pageNote({
+        origin: plugin.id,
+        tabID: tab.id,
+        url: tab.url,
+        title: tab.title,
+        label: tab.title || addressParts(tab.url).host || tab.url,
+        comment: `Fix the errors observed on this page:\n\n${result.summary}`,
+      }),
+    )
+    showToast({ title: "Errors attached to AI composer" })
+  }
+
+  const toggleRecording = () => {
+    const tab = state()
+
+    if (!tab) return
+    const next = recorder().recording ? "stop" : "start"
+    setRecorderOpen(true)
+    void props.model.record(props.session, tab.id, next)
+  }
+
+  const openFindBar = () => {
+    if (!state() || !address()) return
+    setFindOpen(true)
+    queueMicrotask(() => {
+      findInput?.focus()
+      findInput?.select()
+    })
+  }
+
+  const closeFindBar = () => {
+    setFindOpen(false)
+    const tab = state()
+
+    if (tab) void props.model.findInPage(props.session, tab.id, "", { stop: true })
+  }
+
+  const runFind = (query: string, forward = true, findNext = false) => {
+    const tab = state()
+
+    if (!tab) return
+    void props.model.findInPage(props.session, tab.id, query, { forward, findNext })
+  }
+
+  const loadProfiles = () => {
+    void props.model
+      .profiles(props.session, "list")
+      ?.then((next) => setProfileList(next))
+      .catch(() => undefined)
+  }
+
+  const applyViewport = (config: ViewportConfig | undefined) => {
+    const tab = state()
+
+    if (!tab) return
+
+    if (!config || !config.width || !config.height) {
+      command({ type: "viewport.reset", tabID: tab.id })
+
+      return
+    }
+
+    command({
+      type: "viewport.set",
+      tabID: tab.id,
+      width: config.width,
+      height: config.height,
+      mobile: config.mobile,
+      colorScheme: config.colorScheme,
+    })
+  }
 
   const error = () => {
     const value = props.model.error(props.session)
@@ -409,6 +561,7 @@ export default function SessionBrowserPane(props: {
       inspectable,
       inspect: toggleInspect,
       focusAddress,
+      openFind: openFindBar,
       // Dispatched inside the pane, so keybinds scoped to it, such as closing the browser tab, apply.
       press: (event) => {
         if (!visible()) return
@@ -644,33 +797,38 @@ export default function SessionBrowserPane(props: {
             }}
           >
             {/* Editing shows the icon of the page Enter would open: the page's own, or the chosen suggestion's. */}
-            <Show
-              when={site()}
-              fallback={
-                <PageIcon
-                  icon={store.editing && field() ? (store.typed ? chosen()?.icon : page()?.icon) : undefined}
-                  class="text-v2-icon-icon-muted"
-                />
-              }
-            >
-              {/* Site information describes one page: another tab or URL closes it, and opening it reads anew. */}
-              <Show when={`${props.session.key}\n${state()?.id}\n${address()}`} keyed>
-                <SiteInformation
-                  url={address()}
-                  server={props.session.server.local ? undefined : props.session.server.name}
-                  site={() => {
-                    const tab = state()
+                <Show
+                  when={site()}
+                  fallback={
+                    <PageIcon
+                      icon={store.editing && field() ? (store.typed ? chosen()?.icon : page()?.icon) : undefined}
+                      class="text-v2-icon-icon-muted"
+                    />
+                  }
+                >
+                  {/* Site information describes one page: another tab or URL closes it, and opening it reads anew. */}
+                  <Show when={`${props.session.key}\n${state()?.id}\n${address()}`} keyed>
+                    <SiteInformation
+                      url={address()}
+                      server={props.session.server.local ? undefined : props.session.server.name}
+                      site={() => {
+                        const tab = state()
 
-                    return tab ? props.model.site(props.session, tab.id) : undefined
-                  }}
-                  clear={() => {
-                    const tab = state()
+                        return tab ? props.model.site(props.session, tab.id) : undefined
+                      }}
+                      clear={() => {
+                        const tab = state()
 
-                    return tab ? props.model.clearSite(props.session, tab.id) : undefined
-                  }}
-                />
-              </Show>
-            </Show>
+                        return tab ? props.model.clearSite(props.session, tab.id) : undefined
+                      }}
+                    />
+                  </Show>
+                </Show>
+                <Show when={state()?.incognito}>
+                  <span class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium bg-v2-background-bg-layer-02 text-v2-text-text-muted">
+                    Incognito
+                  </span>
+                </Show>
             <div data-slot="browser-address-text">
               <input
                 ref={input}
@@ -765,6 +923,19 @@ export default function SessionBrowserPane(props: {
             </Show>
             <Show when={address()}>
               <div data-slot="browser-address-actions">
+                <Tooltip placement="top" value={isBookmarked() ? "Remove bookmark" : "Bookmark this page"}>
+                  <IconButton
+                    type="button"
+                    variant="ghost-muted"
+                    size="small"
+                    aria-label={isBookmarked() ? "Remove bookmark" : "Bookmark this page"}
+                    aria-pressed={isBookmarked()}
+                    classList={{ "!text-v2-icon-icon-accent": isBookmarked() }}
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={toggleBookmark}
+                    icon={<Icon name={isBookmarked() ? "check" : "plus-small"} />}
+                  />
+                </Tooltip>
                 <Tooltip placement="top" value={plugin.t("page.add")}>
                   <IconButton
                     type="button"
@@ -814,6 +985,116 @@ export default function SessionBrowserPane(props: {
           </Popover.Portal>
         </Popover>
         <div class="flex shrink-0 items-center gap-1">
+          <Show when={errorCount() > 0}>
+            <Tooltip placement="top" value={health()?.lastError ?? "Page has console or network errors"}>
+              <button
+                type="button"
+                onClick={() => void sendErrorsToAI()}
+                class="flex items-center gap-1 rounded-full border border-red-500/40 bg-red-500/15 px-2 py-0.5 text-[11px] font-medium text-red-400 hover:bg-red-500/25"
+              >
+                <Icon name="warning" size="small" />
+                <span>{`${errorCount()} · Fix`}</span>
+              </button>
+            </Tooltip>
+          </Show>
+          <Tooltip placement="top" value={recorder().recording ? "Recording flow (click to stop)" : "Record Playwright flow"}>
+            <IconButton
+              variant="ghost-muted"
+              size="large"
+              disabled={!state()}
+              state={recorder().recording || recorderOpen() ? "pressed" : undefined}
+              classList={{ "!text-red-400 animate-pulse": recorder().recording }}
+              aria-pressed={recorder().recording}
+              aria-label="Record Playwright flow"
+              onClick={() => {
+                if (recorderOpen() && !recorder().recording) {
+                  setRecorderOpen(false)
+
+                  return
+                }
+
+                toggleRecording()
+              }}
+              icon={<Icon name="outline-video" />}
+            />
+          </Tooltip>
+          <Tooltip placement="top" value="Responsive viewport">
+            <IconButton
+              variant="ghost-muted"
+              size="large"
+              disabled={!state()}
+              state={viewportOpen() ? "pressed" : undefined}
+              classList={{ "!text-v2-icon-icon-accent": viewportOpen() }}
+              aria-pressed={viewportOpen()}
+              aria-label="Responsive viewport"
+              onClick={() => setViewportOpen((value) => !value)}
+              icon={<Icon name="monitor" />}
+            />
+          </Tooltip>
+          <Tooltip placement="top" value="Inspector (Console / Network / Storage)">
+            <IconButton
+              variant="ghost-muted"
+              size="large"
+              disabled={!state()}
+              state={devtoolsOpen() ? "pressed" : undefined}
+              classList={{ "!text-v2-icon-icon-accent": devtoolsOpen() }}
+              aria-pressed={devtoolsOpen()}
+              aria-label="Browser inspector"
+              onClick={() => setDevtoolsOpen((value) => !value)}
+              icon={<Icon name="outline-console" />}
+            />
+          </Tooltip>
+          <Show when={downloads().length > 0}>
+            <Popover placement="bottom-end" gutter={4} modal={false}>
+              <Tooltip placement="top" value="Downloads">
+                <Popover.Trigger
+                  as={IconButton}
+                  variant="ghost-muted"
+                  size="large"
+                  aria-label="Downloads"
+                  classList={{ "!text-v2-icon-icon-accent": activeDownload() }}
+                  icon={<Icon name="download" />}
+                />
+              </Tooltip>
+              <Popover.Portal>
+                <Popover.Content class="z-60 w-[300px] rounded-lg bg-v2-background-bg-base p-2 shadow-[var(--v2-elevation-floating)] border border-v2-border-border-muted">
+                  <div class="mb-1.5 px-1 text-[11px] font-medium text-v2-text-text-muted">Downloads</div>
+                  <div class="flex max-h-64 flex-col gap-1.5 overflow-y-auto">
+                    <For each={downloads()}>
+                      {(item) => (
+                        <div class="flex items-center justify-between gap-2 rounded bg-v2-background-bg-layer-01 px-2 py-1.5 text-12-regular">
+                          <div class="min-w-0 flex-1">
+                            <div class="truncate font-medium text-v2-text-text-base">{item.filename}</div>
+                            <div class="text-[11px] text-v2-text-text-muted tabular-nums">
+                              {`${item.state} • ${Math.round(item.receivedBytes / 1024)} KB`}
+                            </div>
+                          </div>
+                          <Show when={item.savePath && item.state === "completed"}>
+                            <div class="flex shrink-0 items-center gap-1">
+                              <Button
+                                size="small"
+                                variant="ghost"
+                                onClick={() => void props.model.openDownload(props.session, item.savePath!, "open")}
+                              >
+                                Open
+                              </Button>
+                              <Button
+                                size="small"
+                                variant="ghost"
+                                onClick={() => void props.model.openDownload(props.session, item.savePath!, "reveal")}
+                              >
+                                Folder
+                              </Button>
+                            </div>
+                          </Show>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover>
+          </Show>
           <Tooltip placement="top" value={tip(plugin.t("inspect"), keybinds.keybind("browser.inspect"))}>
             {/* The ghost variant sets the button color, so the active accent needs precedence over it. */}
             <IconButton
@@ -829,7 +1110,7 @@ export default function SessionBrowserPane(props: {
               icon={<Icon name="outline-browser-annotate" />}
             />
           </Tooltip>
-          <Menu gutter={4} modal={false} placement="bottom-end">
+          <Menu gutter={4} modal={false} placement="bottom-end" onOpenChange={(open) => open && loadProfiles()}>
             <Tooltip placement="top" value={plugin.t("options")}>
               <Menu.Trigger
                 as={IconButton}
@@ -841,7 +1122,7 @@ export default function SessionBrowserPane(props: {
               />
             </Tooltip>
             <Menu.Portal>
-              <Menu.Content class="w-[172px]">
+              <Menu.Content class="w-[210px]">
                 {/* Zooming closes the menu: the page stays a still while the menu covers it, so a zoom would show
                     only once it closed. The address field shows any zoom but 100% afterwards. */}
                 <Menu.Group>
@@ -864,6 +1145,59 @@ export default function SessionBrowserPane(props: {
                   </Menu.Item>
                 </Menu.Group>
                 <Menu.Separator />
+                <Menu.Item onSelect={() => void props.model.openIncognito(props.session)}>
+                  New Incognito Tab
+                </Menu.Item>
+                <Menu.Sub>
+                  <Menu.SubTrigger>Profiles</Menu.SubTrigger>
+                  <Menu.Portal>
+                    <Menu.SubContent class="w-[180px]">
+                      <For each={profileList()?.profiles ?? []}>
+                        {(item) => (
+                          <Menu.CheckboxItem
+                            checked={item.id === profileList()?.activeProfileID}
+                            onSelect={() =>
+                              void props.model
+                                .profiles(props.session, "select", { id: item.id })
+                                ?.then((next) => setProfileList(next))
+                            }
+                          >
+                            {item.name}
+                          </Menu.CheckboxItem>
+                        )}
+                      </For>
+                      <Menu.Separator />
+                      <Menu.Item onSelect={() => setProfileCreating(true)}>New Profile...</Menu.Item>
+                    </Menu.SubContent>
+                  </Menu.Portal>
+                </Menu.Sub>
+                <Menu.Separator />
+                <Menu.Item disabled={!address()} onSelect={openFindBar}>
+                  Find in Page
+                </Menu.Item>
+                <Menu.Item onSelect={() => setViewportOpen((value) => !value)}>
+                  {viewportOpen() ? "Hide Viewport Bar" : "Responsive Viewport"}
+                </Menu.Item>
+                <Menu.Item onSelect={() => setDevtoolsOpen((value) => !value)}>
+                  {devtoolsOpen() ? "Hide Inspector" : "Inspector Drawer"}
+                </Menu.Item>
+                <Menu.Item onSelect={() => setBookmarksVisible((value) => !value)}>
+                  {bookmarksVisible() ? "Hide Bookmarks Bar" : "Show Bookmarks Bar"}
+                </Menu.Item>
+                <Menu.Item onSelect={() => setRecorderOpen((value) => !value)}>
+                  {recorderOpen() ? "Hide Flow Recorder" : "Flow Recorder"}
+                </Menu.Item>
+                <Menu.Item
+                  disabled={!state()}
+                  onSelect={() => {
+                    const tab = state()
+
+                    if (tab) void props.model.devtools(props.session, tab.id, "toggle")
+                  }}
+                >
+                  Full Chromium DevTools
+                </Menu.Item>
+                <Menu.Separator />
                 <Menu.Item disabled={!address()} onSelect={copyLink}>
                   {plugin.t("link.copy")}
                 </Menu.Item>
@@ -879,6 +1213,315 @@ export default function SessionBrowserPane(props: {
           </Menu>
         </div>
       </div>
+      <Show when={bookmarksVisible()}>
+        <BookmarksBar
+          inventory={bookmarksData()}
+          onNavigate={(url) => go(url)}
+          onRemoveBookmark={(id) =>
+            void props.model.bookmarks(props.session, "remove", { id })?.then((next) => setBookmarksData(next))
+          }
+          onRefresh={refreshBookmarks}
+        />
+      </Show>
+      <Show when={profileCreating()}>
+        <form
+          class="shrink-0 flex items-center gap-2 px-3 py-1.5 border-b border-v2-border-border-muted bg-v2-background-bg-layer-01 text-12-regular"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const name = profileName().trim()
+
+            if (!name) return
+            void props.model
+              .profiles(props.session, "create", { name })
+              ?.then((next) => {
+                setProfileList(next)
+                setProfileName("")
+                setProfileCreating(false)
+              })
+          }}
+        >
+          <span class="text-v2-text-text-muted">New profile:</span>
+          <input
+            type="text"
+            autofocus
+            value={profileName()}
+            onInput={(event) => setProfileName(event.currentTarget.value)}
+            placeholder="Profile name (e.g. Work)"
+            class="min-w-0 flex-1 rounded px-2 py-0.5 bg-v2-background-bg-base border border-v2-border-border-base text-v2-text-text-base"
+          />
+          <Button type="submit" size="small" variant="contrast">
+            Create
+          </Button>
+          <Button type="button" size="small" variant="ghost" onClick={() => setProfileCreating(false)}>
+            Cancel
+          </Button>
+        </form>
+      </Show>
+      <Show when={controlMode() !== "idle" || timelineOpen()}>
+        <div
+          data-component="browser-copilot-bar"
+          class="shrink-0 flex items-center gap-2 px-3 py-1.5 border-b border-v2-border-border-muted bg-v2-background-bg-layer-01 text-12-regular"
+        >
+          <span
+            class="size-2 rounded-full shrink-0"
+            classList={{
+              "bg-sky-400 animate-pulse": controlMode() === "agent",
+              "bg-amber-400": controlMode() === "paused" || controlMode() === "handoff",
+              "bg-v2-text-text-muted": controlMode() === "readonly" || controlMode() === "idle",
+            }}
+          />
+          <span class="font-medium text-v2-text-text-base">
+            {controlMode() === "agent"
+              ? "AI Controlling..."
+              : controlMode() === "paused"
+                ? "Paused — You are in control"
+                : controlMode() === "handoff"
+                  ? "Needs your input"
+                  : controlMode() === "readonly"
+                    ? "Read-Only"
+                    : "AI Timeline"}
+          </span>
+          <Show when={timeline()[0]}>
+            {(latest) => (
+              <span class="min-w-0 flex-1 truncate font-mono text-[11px] text-v2-text-text-muted">
+                {latest().label}
+              </span>
+            )}
+          </Show>
+          <div class="ms-auto flex shrink-0 items-center gap-1">
+            <Show when={state()}>
+              {(tab) => (
+                <>
+                  <Show when={controlMode() === "paused" || controlMode() === "handoff"}>
+                    <Button
+                      size="small"
+                      variant="contrast"
+                      onClick={() => void props.model.control(props.session, tab().id, "resume")}
+                    >
+                      Resume AI
+                    </Button>
+                  </Show>
+                  <Show when={controlMode() === "agent"}>
+                    <Button
+                      size="small"
+                      variant="neutral"
+                      onClick={() => void props.model.control(props.session, tab().id, "pause")}
+                    >
+                      Take Control
+                    </Button>
+                  </Show>
+                  <Button
+                    size="small"
+                    variant={controlMode() === "readonly" ? "contrast" : "ghost"}
+                    onClick={() =>
+                      void props.model.control(
+                        props.session,
+                        tab().id,
+                        controlMode() === "readonly" ? "writable" : "readonly",
+                      )
+                    }
+                  >
+                    {controlMode() === "readonly" ? "Read-Only On" : "Read-Only"}
+                  </Button>
+                </>
+              )}
+            </Show>
+            <Button size="small" variant="ghost" onClick={() => setTimelineOpen((value) => !value)}>
+              {`Timeline (${timeline().length})`}
+            </Button>
+          </div>
+        </div>
+      </Show>
+      <Show when={timelineOpen()}>
+        <div class="shrink-0 max-h-48 overflow-y-auto px-3 py-1.5 border-b border-v2-border-border-muted bg-v2-background-bg-base font-mono text-[11px]">
+          <Show
+            when={timeline().length > 0}
+            fallback={<div class="text-v2-text-text-muted">No AI browser actions recorded yet.</div>}
+          >
+            <For each={timeline()}>
+              {(item) => (
+                <div class="flex items-center justify-between gap-2 py-1">
+                  <div class="flex min-w-0 flex-1 items-center gap-2">
+                    <Show when={item.thumbnail}>
+                      {(thumb) => (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewThumb(thumb())}
+                          class="shrink-0 overflow-hidden rounded border border-v2-border-border-base"
+                          title="Preview step screenshot"
+                        >
+                          <img src={thumb()} alt={item.label} class="h-7 w-11 object-cover" />
+                        </button>
+                      )}
+                    </Show>
+                    <span class="truncate text-v2-text-text-base">{`${item.method} — ${item.label}`}</span>
+                  </div>
+                  <span
+                    class="shrink-0 uppercase text-[10px]"
+                    classList={{
+                      "text-sky-400": item.status === "running",
+                      "text-emerald-400": item.status === "done",
+                      "text-red-400": item.status === "error",
+                    }}
+                  >
+                    {item.status}
+                  </span>
+                </div>
+              )}
+            </For>
+          </Show>
+          <Show when={previewThumb()}>
+            {(thumb) => (
+              <div class="mt-2 flex flex-col gap-1 rounded border border-v2-border-border-base bg-v2-background-bg-layer-01 p-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] text-v2-text-text-muted">Step Preview</span>
+                  <Button size="small" variant="ghost" onClick={() => setPreviewThumb(undefined)}>
+                    Close
+                  </Button>
+                </div>
+                <img src={thumb()} alt="Step preview" class="max-h-40 w-auto rounded object-contain" />
+              </div>
+            )}
+          </Show>
+        </div>
+      </Show>
+      <Show when={approval()}>
+        {(req) => (
+          <div
+            data-component="browser-approval-banner"
+            class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-amber-500/40 bg-amber-500/10 text-12-regular"
+            role="alert"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="font-medium text-v2-text-text-base">
+                {req().kind === "permission" ? `Permission request: ${req().origin}` : `Allow AI access to ${req().origin}?`}
+              </div>
+              <div class="truncate text-[11px] text-v2-text-text-muted">{req().detail}</div>
+            </div>
+            <div class="flex shrink-0 items-center gap-1">
+              <Button
+                size="small"
+                variant="contrast"
+                onClick={() => void props.model.resolveApproval(props.session, req().id, "once")}
+              >
+                Allow Once
+              </Button>
+              <Button
+                size="small"
+                variant="neutral"
+                onClick={() => void props.model.resolveApproval(props.session, req().id, "always")}
+              >
+                Always Allow
+              </Button>
+              <Button
+                size="small"
+                variant="ghost"
+                onClick={() => void props.model.resolveApproval(props.session, req().id, "deny")}
+              >
+                Deny
+              </Button>
+            </div>
+          </div>
+        )}
+      </Show>
+      <Show when={handoff()}>
+        {(req) => (
+          <div
+            data-component="browser-handoff-banner"
+            class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-sky-500/40 bg-sky-500/10 text-12-regular"
+            role="status"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 font-medium text-v2-text-text-base">
+                <span class="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] uppercase text-sky-300">
+                  {req().reason}
+                </span>
+                <span>Human input required</span>
+              </div>
+              <div class="text-[11px] text-v2-text-text-muted">{req().message}</div>
+            </div>
+            <div class="flex shrink-0 items-center gap-1.5">
+              <input
+                type="text"
+                value={handoffNote()}
+                onInput={(event) => setHandoffNote(event.currentTarget.value)}
+                placeholder="Optional note for AI..."
+                class="w-44 rounded px-2 py-1 text-[11px] bg-v2-background-bg-base border border-v2-border-border-base text-v2-text-text-base"
+              />
+              <Button
+                size="small"
+                variant="contrast"
+                onClick={() => {
+                  const note = handoffNote().trim()
+                  setHandoffNote("")
+                  void props.model.resolveHandoff(props.session, req().id, note || undefined)
+                }}
+              >
+                Done — Resume AI
+              </Button>
+            </div>
+          </div>
+        )}
+      </Show>
+      <Show when={activeDialog()}>
+        {(dlg) => (
+          <div
+            data-component="browser-dialog-banner"
+            class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-v2-border-border-muted bg-v2-background-bg-layer-01 text-12-regular"
+            role="alertdialog"
+          >
+            <div class="min-w-0 flex-1">
+              <span class="me-2 rounded bg-v2-background-bg-layer-02 px-1.5 py-0.5 text-[10px] uppercase text-v2-text-text-muted">
+                {dlg().type}
+              </span>
+              <span class="text-v2-text-text-base">{dlg().message}</span>
+            </div>
+            <div class="flex shrink-0 items-center gap-1.5">
+              <Show when={dlg().type === "prompt"}>
+                <input
+                  type="text"
+                  value={dialogPrompt()}
+                  onInput={(event) => setDialogPrompt(event.currentTarget.value)}
+                  class="w-40 rounded px-2 py-1 text-[11px] bg-v2-background-bg-base border border-v2-border-border-base text-v2-text-text-base"
+                />
+              </Show>
+              <Show when={dlg().type !== "alert"}>
+                <Button
+                  size="small"
+                  variant="ghost"
+                  onClick={() => {
+                    const tab = state()
+
+                    if (tab) command({ type: "dialog", tabID: tab.id, action: "dismiss" })
+                  }}
+                >
+                  Cancel
+                </Button>
+              </Show>
+              <Button
+                size="small"
+                variant="contrast"
+                onClick={() => {
+                  const tab = state()
+
+                  if (tab)
+                    command({
+                      type: "dialog",
+                      tabID: tab.id,
+                      action: "accept",
+                      ...(dlg().type === "prompt" ? { promptText: dialogPrompt() } : {}),
+                    })
+                }}
+              >
+                OK
+              </Button>
+            </div>
+          </div>
+        )}
+      </Show>
+      <Show when={viewportOpen()}>
+        <ViewportBar onApply={applyViewport} onClose={() => setViewportOpen(false)} />
+      </Show>
       <Show when={error() && !failed()}>
         <div
           class="shrink-0 px-3 py-1.5 text-12-regular text-v2-state-fg-danger border-b border-v2-border-border-muted"
@@ -888,15 +1531,72 @@ export default function SessionBrowserPane(props: {
           {error()}
         </div>
       </Show>
-      <embeds.View
-        id={embed()}
-        visible={shown()}
-        frozen={commenting() || noting()}
-        // A navigation, in-page or not, or a reload starting is another page.
-        page={JSON.stringify([state()?.id, state()?.generation, state()?.url, !!state()?.loading])}
-        radius={10}
-        class="relative min-h-0 flex-1 bg-v2-background-bg-base flex items-center justify-center"
+      <div
+        class="relative min-h-0 flex-1 flex flex-col"
+        data-agent-active={controlMode() === "agent" ? "" : undefined}
       >
+        <Show when={findOpen()}>
+          <div data-component="browser-find">
+            <input
+              ref={findInput}
+              type="text"
+              value={findQuery()}
+              placeholder="Find in page..."
+              onInput={(event) => {
+                const value = event.currentTarget.value
+                setFindQuery(value)
+                runFind(value, true, false)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault()
+                  closeFindBar()
+                  return
+                }
+                if (event.key === "Enter") {
+                  event.preventDefault()
+                  runFind(findQuery(), !event.shiftKey, true)
+                }
+              }}
+              class="w-40 rounded px-2 py-0.5 text-[12px] bg-v2-background-bg-layer-01 border border-v2-border-border-muted text-v2-text-text-base outline-none"
+            />
+            <span class="px-1 text-[11px] tabular-nums text-v2-text-text-muted">
+              {findQuery()
+                ? `${findResult()?.activeMatchOrdinal ?? 0}/${findResult()?.matches ?? 0}`
+                : "0/0"}
+            </span>
+            <IconButton
+              variant="ghost-muted"
+              size="small"
+              aria-label="Previous match"
+              onClick={() => runFind(findQuery(), false, true)}
+              icon={<Icon name="outline-chevron-down" />}
+            />
+            <IconButton
+              variant="ghost-muted"
+              size="small"
+              aria-label="Next match"
+              onClick={() => runFind(findQuery(), true, true)}
+              icon={<Icon name="outline-chevron-right" />}
+            />
+            <IconButton
+              variant="ghost-muted"
+              size="small"
+              aria-label="Close find bar"
+              onClick={closeFindBar}
+              icon={<Icon name="outline-xmark" />}
+            />
+          </div>
+        </Show>
+        <embeds.View
+          id={embed()}
+          visible={shown()}
+          frozen={commenting() || noting()}
+          // A navigation, in-page or not, or a reload starting is another page.
+          page={JSON.stringify([state()?.id, state()?.generation, state()?.url, !!state()?.loading])}
+          radius={10}
+          class="relative min-h-0 flex-1 bg-v2-background-bg-base flex items-center justify-center"
+        >
         <div ref={box} aria-hidden="true" class="pointer-events-none absolute inset-0" />
         <Show when={empty() && !failed() && !suspended()}>
           <div dir="auto" class="size-full overflow-y-auto">
@@ -940,6 +1640,25 @@ export default function SessionBrowserPane(props: {
               {plugin.t("failed.title")}
             </div>
             <div class="text-13-regular leading-[var(--line-height-base)]">{plugin.t("failed.description")}</div>
+            <Show when={state()?.loadError}>
+              {(detail) => (
+                <div class="mt-1 max-w-md rounded bg-v2-background-bg-layer-01 px-2.5 py-1 font-mono text-[11px] text-v2-text-text-muted break-words">
+                  {detail()}
+                </div>
+              )}
+            </Show>
+            <Button
+              size="small"
+              variant="contrast"
+              class="mt-2"
+              onClick={() => {
+                const tab = state()
+
+                if (tab) command({ type: "reload", tabID: tab.id })
+              }}
+            >
+              Try Again
+            </Button>
           </div>
         </Show>
         <Show when={suspended()}>
@@ -1091,6 +1810,72 @@ export default function SessionBrowserPane(props: {
           )}
         </Show>
       </embeds.View>
+      </div>
+      <Show when={devtoolsOpen() && state()}>
+        {(tab) => (
+          <DevToolsDrawer
+            tabKey={`${props.session.key}:${tab().id}:${tab().generation}`}
+            fetchData={(kind) => props.model.inspectData(props.session, tab().id, kind)}
+            fetchNetworkDetail={(requestID) => props.model.networkDetail(props.session, tab().id, requestID)}
+            onThrottle={(preset) => void props.model.throttle(props.session, tab().id, preset)}
+            onCreateMock={(mock) => {
+              command({ type: "network.mock", tabID: tab().id, ...mock })
+              showToast({ title: `Mocked ${mock.urlPattern} (${mock.status})` })
+            }}
+            onCopy={(text) =>
+              void system.copy(text).then(
+                () => showToast({ title: plugin.t("common.copied") }),
+                () => showToast({ title: plugin.t("common.requestFailed") }),
+              )
+            }
+            onOpenExternalDevTools={() => void props.model.devtools(props.session, tab().id, "toggle")}
+            onClearSite={() => void props.model.clearSite(props.session, tab().id)}
+            onSendToAI={(summary) =>
+              props.screen.composer.attach(
+                pageNote({
+                  origin: plugin.id,
+                  tabID: tab().id,
+                  url: tab().url,
+                  title: tab().title,
+                  label: tab().title || addressParts(tab().url).host || tab().url,
+                  comment: summary,
+                }),
+              )
+            }
+            onClose={() => setDevtoolsOpen(false)}
+          />
+        )}
+      </Show>
+      <Show when={recorderOpen() && state()}>
+        {(tab) => (
+          <RecorderDrawer
+            recording={recorder().recording}
+            steps={recorder().steps}
+            onToggleRecording={toggleRecording}
+            onClear={() => void props.model.record(props.session, tab().id, "clear")}
+            onCopy={(code) =>
+              void system.copy(code).then(
+                () => showToast({ title: plugin.t("common.copied") }),
+                () => showToast({ title: plugin.t("common.requestFailed") }),
+              )
+            }
+            onSendToAI={(summary) => {
+              props.screen.composer.attach(
+                pageNote({
+                  origin: plugin.id,
+                  tabID: tab().id,
+                  url: tab().url,
+                  title: tab().title,
+                  label: tab().title || addressParts(tab().url).host || tab().url,
+                  comment: summary,
+                }),
+              )
+              showToast({ title: "Recorded Playwright flow attached to AI composer" })
+            }}
+            onClose={() => setRecorderOpen(false)}
+          />
+        )}
+      </Show>
       <p class="sr-only" role="status" aria-live="polite">
         {picking() ? plugin.t("inspect.active") : ""}
       </p>

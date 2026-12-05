@@ -39,26 +39,53 @@ export const register = Effect.fn("ConfigMCPPlugin.register")(function* (
       ...roots.claude,
       ...roots.agents,
     ])]
-    const files = new Set<string>()
-    for (const directory of directories) {
-      const scanned = yield* fs
-        .scan("{mcp,mcps}/**/*.{json,jsonc}", { cwd: directory, absolute: true, dot: true, symlink: false })
-        .pipe(Effect.orElseSucceed(() => [] as string[]))
-      for (const file of scanned.slice(0, 150)) files.add(file)
-      // Import familiar MCP configurations from Claude, Cursor and VS Code as disabled-by-default.
-      // A file on disk must never grant itself execution permission.
-      const explicit = [
-        "mcp.json", "mcp.jsonc", ".mcp.json", ".mcp.jsonc",
-        ".cursor/mcp.json", ".cursor/mcp.jsonc",
-        ".vscode/mcp.json", ".vscode/mcp.jsonc",
-        ".claude/mcp.json", ".claude/mcp.jsonc",
-        ".agents/mcp.json", ".agents/mcp.jsonc",
-      ]
-      for (const relative of explicit) {
-        const pathname = path.join(directory, relative)
-        if (yield* fs.isFile(pathname).pipe(Effect.orElseSucceed(() => false))) files.add(pathname)
-      }
-    }
+    const explicit = [
+      "mcp.json", "mcp.jsonc", ".mcp.json", ".mcp.jsonc",
+      ".cursor/mcp.json", ".cursor/mcp.jsonc",
+      ".vscode/mcp.json", ".vscode/mcp.jsonc",
+      ".claude/mcp.json", ".claude/mcp.jsonc",
+      ".agents/mcp.json", ".agents/mcp.jsonc",
+    ]
+    const discovered = yield* Effect.forEach(
+      directories,
+      Effect.fnUntraced(function* (directory) {
+        const subFiles = yield* Effect.forEach(
+          ["mcp", "mcps"],
+          (folder) =>
+            Effect.gen(function* () {
+              const subDir = path.join(directory, folder)
+              if (!(yield* fs.isDir(subDir).pipe(Effect.orElseSucceed(() => false)))) return [] as string[]
+              const scanned = yield* fs
+                .scan("**/*.{json,jsonc}", {
+                  cwd: subDir,
+                  absolute: true,
+                  dot: true,
+                  symlink: false,
+                  ignore: FSUtil.ignoreGlobs,
+                })
+                .pipe(Effect.orElseSucceed(() => [] as string[]))
+              return scanned.slice(0, 150)
+            }),
+          { concurrency: 2 },
+        )
+        // Import familiar MCP configurations from Claude, Cursor and VS Code as disabled-by-default.
+        // A file on disk must never grant itself execution permission.
+        const explicitFiles = yield* Effect.forEach(
+          explicit,
+          (relative) => {
+            const pathname = path.join(directory, relative)
+            return fs.isFile(pathname).pipe(
+              Effect.orElseSucceed(() => false),
+              Effect.map((exists) => (exists ? pathname : undefined)),
+            )
+          },
+          { concurrency: 10 },
+        )
+        return [...subFiles.flat(), ...explicitFiles.filter((file): file is string => file !== undefined)]
+      }),
+      { concurrency: 8 },
+    )
+    const files = new Set(discovered.flat())
     for (const file of [...files].toSorted()) {
       const root = directories.find((directory) => isContained(directory, file))
       if (!root) continue

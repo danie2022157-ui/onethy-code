@@ -1,11 +1,13 @@
 import { Browser } from "@opencode/plugin-browser/rpc"
 import electron, { type BrowserWindow, type WebContents } from "electron"
 import type { Protocol } from "devtools-protocol"
-import { Schema } from "effect"
+import { Option, Schema } from "effect"
 import type { Embeds } from "@opencode/plugin/gui/main"
+import { agentOverlayScript, type AgentOverlayEvent } from "./agent-overlay"
 import { createCdp, abortError, waitFor } from "./cdp"
 import { createBrowserFiles } from "./files"
-import { createDiagnostics } from "./diagnostics"
+import { createDiagnostics, type DiagnosticsHealth } from "./diagnostics"
+import { RecordedStep, recorderInjectScript } from "./flow-recorder"
 import { loadIcon } from "./icon"
 import { pageLetter, pageReload, pageShortcut, type PageShortcut } from "./keys"
 import { createProfiling, type Recording } from "./profiling"
@@ -143,6 +145,27 @@ export function createBrowserPage(
     fail: () => void
     /** Adopts a page the document opened; a background one leaves the current tab selected. */
     popup: (options: Electron.BrowserWindowConstructorOptions, background: boolean) => WebContents
+    incognito?: boolean
+    profile?: string
+    controlMode?: () => Browser.Tab["controlMode"]
+    checkPermission?: (url: string, permission: string) => Promise<boolean>
+    onSitePermission?: (origin: string, permission: string, grant: boolean) => void
+    onDownload?: (info: {
+      id: string
+      filename: string
+      url: string
+      receivedBytes: number
+      totalBytes: number
+      state: "progressing" | "completed" | "cancelled" | "interrupted"
+      savePath?: string
+    }) => void
+    onFindResult?: (result: { activeMatchOrdinal: number; matches: number }) => void
+    onDialog?: (
+      dialog: { type: "alert" | "confirm" | "prompt" | "beforeunload"; message: string; defaultValue: string } | null,
+    ) => void
+    onOpenLink?: (url: string) => void
+    onHealth?: (health: DiagnosticsHealth) => void
+    onRecordedStep?: (step: RecordedStep) => void
     initialize?: boolean
     restore?: Browser.Tab
     popupOptions?: Electron.BrowserWindowConstructorOptions
@@ -167,7 +190,7 @@ export function createBrowserPage(
       sandbox: true,
       webSecurity: true,
       webviewTag: false,
-      devTools: false,
+      devTools: true,
       backgroundThrottling: false,
       // Agent navigation, including in hidden tabs, must not take the user's keyboard focus.
       focusOnNavigation: false,
@@ -260,7 +283,14 @@ export function createBrowserPage(
   const documents = new Map<string, string>()
   const sourceURLs = () => [...new Set([contents.getURL(), ...documents.values()])].sort()
   const files = createBrowserFiles(sourceURLs)
-  const diagnostics = createDiagnostics(cdp)
+  const diagnostics = createDiagnostics(cdp, { onHealth: options.onHealth })
+  let recordingActive = false
+  let recorderScriptID: string | undefined
+  cdp.on("Runtime.bindingCalled", (event) => {
+    if (event.name !== "__onethyRecordStep" || !recordingActive || closed) return
+    const parsed = Schema.decodeUnknownOption(Schema.fromJsonString(RecordedStep))(event.payload)
+    if (Option.isSome(parsed)) options.onRecordedStep?.(parsed.value)
+  })
   const profiling = createProfiling(contents, cdp, files, sourceURLs, options.shared)
   const refs = new Map<string, Element>()
   // Elements the user picked. Their refs outlive later snapshots, so a comment keeps pointing at
@@ -274,6 +304,10 @@ export function createBrowserPage(
   const parents = new Map<string, string>()
   const contexts = new Map<string, { id: number; sessionID?: string }>()
   const dialogs = new Set<() => void>()
+  const networkMocks = new Map<
+    string,
+    { id: string; urlPattern: string; status: number; contentType: string; body: string }
+  >()
   let dialog: { type: string; message: string; defaultValue: string } | null = null
   let dialogURL = ""
   let dialogRevision = 0
@@ -315,6 +349,9 @@ export function createBrowserPage(
       canGoBack: contents.navigationHistory.canGoBack(),
       canGoForward: contents.navigationHistory.canGoForward(),
       generation,
+      ...(options.incognito ? { incognito: true } : {}),
+      ...(options.profile ? { profile: options.profile } : {}),
+      ...(options.controlMode ? { controlMode: options.controlMode() } : {}),
     }
 
     return failure ? { ...page, loadError: failure.message, ...history } : { ...page, ...history }
@@ -366,6 +403,16 @@ export function createBrowserPage(
     publish()
     // After the state that names the new URL. Chromium keeps a zoom per origin, so a new site may have its own.
     detail()
+
+    if (recordingActive && url !== "about:blank") {
+      options.onRecordedStep?.({
+        id: crypto.randomUUID(),
+        timestamp: Date.now(),
+        kind: "navigate",
+        url,
+        label: `Navigate ${url.slice(0, 64)}`,
+      })
+    }
   })
   contents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
     // Cancelled navigation and failed subframes do not replace the current page.
@@ -394,10 +441,13 @@ export function createBrowserPage(
     if (!closed) options.fail()
   })
   contents.debugger.on("detach", () => {
-    if (!closed) options.fail()
+    if (!closed && contents.isDestroyed()) options.fail()
   })
-  contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  contents.session.setPermissionCheckHandler(() => false)
+  contents.session.setPermissionRequestHandler((_contents, permission, callback) => {
+    if (!options.checkPermission) return callback(false)
+    void options.checkPermission(contents.getURL(), permission).then(callback, () => callback(false))
+  })
+  contents.session.setPermissionCheckHandler(() => true)
   contents.session.setDevicePermissionHandler(() => false)
   contents.session.setDisplayMediaRequestHandler((_request, callback) => callback({}))
   contents.on("content-bounds-updated", (event) => event.preventDefault())
@@ -449,22 +499,98 @@ export function createBrowserPage(
         ...sourceURLs(),
         ...item.getURLChain(),
       ])
+      const downloadID = crypto.randomUUID()
+      const url = item.getURL()
+      const filename = item.getFilename()
+      const totalBytes = item.getTotalBytes()
 
       item.setSavePath(file.path)
+      options.onDownload?.({
+        id: downloadID,
+        filename,
+        url,
+        receivedBytes: item.getReceivedBytes(),
+        totalBytes,
+        state: "progressing",
+        savePath: file.path,
+      })
       item.on("updated", () => {
         file.bytes = item.getReceivedBytes()
+        options.onDownload?.({
+          id: downloadID,
+          filename,
+          url,
+          receivedBytes: file.bytes,
+          totalBytes: item.getTotalBytes() || totalBytes,
+          state: "progressing",
+          savePath: file.path,
+        })
 
         if (file.bytes > Browser.MAX_FILE_BYTES) item.cancel()
       })
       item.once("done", (_event, status) => {
         file.bytes = item.getReceivedBytes()
         file.state = status === "completed" ? "completed" : "failed"
+        options.onDownload?.({
+          id: downloadID,
+          filename,
+          url,
+          receivedBytes: file.bytes,
+          totalBytes: item.getTotalBytes() || totalBytes,
+          state: status === "completed" ? "completed" : status === "cancelled" ? "cancelled" : "interrupted",
+          savePath: file.path,
+        })
       })
     } catch {
       item.cancel()
       options.publish("download_failed")
     }
   }
+
+  contents.on("found-in-page", (_event, found) => {
+    if (closed) return
+    options.onFindResult?.({
+      activeMatchOrdinal: found.activeMatchOrdinal,
+      matches: found.matches,
+    })
+  })
+
+  contents.on("context-menu", (_event, params) => {
+    if (closed || contents.isDestroyed() || win.isDestroyed()) return
+    const template: Electron.MenuItemConstructorOptions[] = [
+      {
+        label: "Back",
+        enabled: contents.navigationHistory.canGoBack(),
+        click: () => contents.navigationHistory.goBack(),
+      },
+      {
+        label: "Forward",
+        enabled: contents.navigationHistory.canGoForward(),
+        click: () => contents.navigationHistory.goForward(),
+      },
+      { label: "Reload", click: () => contents.reload() },
+    ]
+
+    if (params.linkURL) {
+      template.push(
+        { type: "separator" },
+        { label: "Open Link in New Tab", click: () => options.onOpenLink?.(params.linkURL) },
+        { label: "Copy Link Address", click: () => electron.clipboard.writeText(params.linkURL) },
+      )
+    }
+
+    if (params.selectionText) {
+      template.push({ type: "separator" }, { label: "Copy", click: () => contents.copy() })
+    }
+
+    template.push(
+      { type: "separator" },
+      { label: "Annotate Element for AI", click: () => void toggleInspect(true) },
+      { label: "Inspect Element (DevTools)", click: () => contents.inspectElement(params.x, params.y) },
+    )
+
+    electron.Menu.buildFromTemplate(template).popup({ window: win })
+  })
 
   contents.session.on("will-download", download)
   cdp.on("Runtime.executionContextCreated", ({ context }, sessionID) => {
@@ -519,18 +645,41 @@ export function createBrowserPage(
   cdp.on("Page.javascriptDialogOpening", (event) => {
     dialogURL = event.url
     dialogRevision++
+    const dialogType =
+      event.type === "confirm" || event.type === "prompt" || event.type === "beforeunload" ? event.type : "alert"
     dialog = {
-      type: event.type,
+      type: dialogType,
       message: event.message.slice(0, Browser.MAX_TEXT),
       defaultValue: event.defaultPrompt ?? "",
     }
     dialogs.forEach((reject) => reject())
+    options.onDialog?.({
+      type: dialogType,
+      message: dialog.message,
+      defaultValue: dialog.defaultValue,
+    })
     publish()
   })
   cdp.on("Page.javascriptDialogClosed", () => {
     dialogRevision++
     dialog = null
+    options.onDialog?.(null)
     publish()
+  })
+  cdp.on("Fetch.requestPaused", ({ requestId, request }) => {
+    const match = Array.from(networkMocks.values()).find((mock) => request.url.includes(mock.urlPattern))
+    if (!match) {
+      void cdp.send("Fetch.continueRequest", { requestId }).catch(() => undefined)
+      return
+    }
+    void cdp
+      .send("Fetch.fulfillRequest", {
+        requestId,
+        responseCode: match.status,
+        responseHeaders: [{ name: "content-type", value: match.contentType }],
+        body: Buffer.from(match.body, "utf8").toString("base64"),
+      })
+      .catch(() => undefined)
   })
   // Hidden tabs keep a desktop-sized viewport until the renderer lays the embed out.
   view.setBounds({ x: 0, y: 0, width: 1000, height: 700 })
@@ -634,6 +783,193 @@ export function createBrowserPage(
     },
     /** Reports the page's icon and zoom when either changed since the last report. */
     detail,
+    showAgentOverlay(event: AgentOverlayEvent) {
+      showAgentOverlay(event)
+    },
+    openDevTools(action: "toggle" | "open" | "close") {
+      if (closed || contents.isDestroyed()) return
+
+      if (action === "open" || (action === "toggle" && !contents.isDevToolsOpened())) {
+        contents.openDevTools({ mode: "detach" })
+
+        return
+      }
+
+      contents.closeDevTools()
+    },
+    findInPage(text: string, opts?: { forward?: boolean; findNext?: boolean; stop?: boolean }) {
+      if (closed || contents.isDestroyed()) return
+
+      if (opts?.stop || !text) {
+        contents.stopFindInPage("clearSelection")
+        options.onFindResult?.({ activeMatchOrdinal: 0, matches: 0 })
+
+        return
+      }
+
+      contents.findInPage(text, {
+        forward: opts?.forward ?? true,
+        findNext: opts?.findNext ?? false,
+      })
+    },
+    async inspectData(kind: "console" | "network" | "storage"): Promise<Schema.Json> {
+      if (closed || contents.isDestroyed()) return null
+
+      if (kind === "console") {
+        return Schema.decodeUnknownSync(Schema.Json)({
+          entries: diagnostics.console({ type: "console", tabID: options.id, limit: 200 }).messages,
+        })
+      }
+
+      if (kind === "network") {
+        return Schema.decodeUnknownSync(Schema.Json)({
+          requests: diagnostics.list({ type: "network.list", tabID: options.id, limit: 200 }).requests,
+        })
+      }
+
+      const { cookies } = await cdp.send("Network.getCookies", {})
+      const localItems = await contents
+        .executeJavaScript("Object.entries(window.localStorage).map(([name, value]) => ({ name, value: String(value) }))")
+        .catch(() => [])
+      const sessionItems = await contents
+        .executeJavaScript(
+          "Object.entries(window.sessionStorage).map(([name, value]) => ({ name, value: String(value) }))",
+        )
+        .catch(() => [])
+
+      return Schema.decodeUnknownSync(Schema.Json)({
+        cookies: cookies.map((cookie) => ({
+          name: cookie.name.slice(0, 2_048),
+          value: cookie.value.slice(0, Browser.MAX_TEXT),
+          domain: cookie.domain.slice(0, 2_048),
+          path: cookie.path.slice(0, 2_048),
+        })),
+        localStorage: localItems,
+        sessionStorage: sessionItems,
+      })
+    },
+    async inspectNetworkRequest(requestID: string): Promise<Schema.Json> {
+      if (closed || contents.isDestroyed()) return null
+
+      const data = await diagnostics.get({
+        type: "network.get",
+        tabID: options.id,
+        id: requestID,
+        includeBody: true,
+        maxBodyChars: 20_000,
+      })
+
+      return Schema.decodeUnknownSync(Schema.Json)(data)
+    },
+    errorSnapshot(): string {
+      const { consoleErrors, networkErrors } = diagnostics.summaryErrors(12)
+      const lines: string[] = [
+        `Page diagnostics for ${contents.getTitle() || "(untitled)"} (${contents.getURL()}):`,
+      ]
+
+      if (consoleErrors.length) {
+        lines.push("", `Console errors (${consoleErrors.length}):`)
+        for (const item of consoleErrors) {
+          const where = item.source ? ` [${item.source.url}:${item.source.line}]` : ""
+          lines.push(`- ${item.text}${where}`)
+        }
+      }
+
+      if (networkErrors.length) {
+        lines.push("", `Network failures (${networkErrors.length}):`)
+        for (const req of networkErrors) {
+          const failNote = req.state === "failed" ? ` (${req.failure})` : ""
+          lines.push(`- ${req.method} ${req.statusCode ?? "ERR"} ${req.url}${failNote}`)
+        }
+      }
+
+      if (!consoleErrors.length && !networkErrors.length) {
+        lines.push("", "No console or network errors captured on the current page.")
+      }
+
+      return lines.join("\n")
+    },
+    async setNetworkThrottle(preset: "online" | "fast3g" | "slow3g" | "offline") {
+      if (closed || contents.isDestroyed()) return
+
+      if (preset === "online") {
+        await cdp.send("Network.emulateNetworkConditions", {
+          offline: false,
+          latency: 0,
+          downloadThroughput: -1,
+          uploadThroughput: -1,
+        })
+
+        return
+      }
+
+      if (preset === "fast3g") {
+        await cdp.send("Network.emulateNetworkConditions", {
+          offline: false,
+          latency: 150,
+          downloadThroughput: 196_608,
+          uploadThroughput: 98_304,
+        })
+
+        return
+      }
+
+      if (preset === "slow3g") {
+        await cdp.send("Network.emulateNetworkConditions", {
+          offline: false,
+          latency: 400,
+          downloadThroughput: 65_536,
+          uploadThroughput: 65_536,
+        })
+
+        return
+      }
+
+      await cdp.send("Network.emulateNetworkConditions", {
+        offline: true,
+        latency: 0,
+        downloadThroughput: 0,
+        uploadThroughput: 0,
+      })
+    },
+    async captureThumbnail(): Promise<string | undefined> {
+      if (closed || contents.isDestroyed()) return undefined
+
+      const image = await contents.capturePage(undefined, { stayHidden: false, stayAwake: true }).catch(() => undefined)
+
+      if (!image || image.isEmpty()) return undefined
+
+      const resized = image.resize({ width: 280 })
+      const jpeg = resized.toJPEG(55)
+
+      if (jpeg.byteLength > 48_000) return undefined
+
+      return `data:image/jpeg;base64,${jpeg.toString("base64")}`
+    },
+    async setRecording(enabled: boolean) {
+      if (closed || contents.isDestroyed()) return
+
+      recordingActive = enabled
+
+      if (enabled) {
+        await cdp.send("Runtime.addBinding", { name: "__onethyRecordStep" }).catch(() => undefined)
+        const script = recorderInjectScript("__onethyRecordStep")
+        const added = await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: script }).catch(() => undefined)
+        if (added?.identifier) recorderScriptID = added.identifier
+        await contents.executeJavaScript(script).catch(() => undefined)
+
+        return
+      }
+
+      if (recorderScriptID) {
+        await cdp
+          .send("Page.removeScriptToEvaluateOnNewDocument", { identifier: recorderScriptID })
+          .catch(() => undefined)
+        recorderScriptID = undefined
+      }
+
+      await contents.executeJavaScript("window.__onethyRecorderActive = false;").catch(() => undefined)
+    },
     async execute(command: Browser.Command, signal: AbortSignal): Promise<Browser.Result> {
       await ready
       abortError(signal)
@@ -708,6 +1044,7 @@ export function createBrowserPage(
     },
     async dispose() {
       if (closed) return
+      showAgentOverlay({ kind: "clear" })
       closed = true
       clearTimeout(flash)
       detachNetwork?.()
@@ -721,6 +1058,11 @@ export function createBrowserPage(
       if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: false })
       await files.dispose()
     },
+  }
+
+  const showAgentOverlay = (event: AgentOverlayEvent) => {
+    if (closed || contents.isDestroyed()) return
+    void contents.executeJavaScript(agentOverlayScript(event)).catch(() => undefined)
   }
 
   async function execute(
@@ -834,12 +1176,27 @@ export function createBrowserPage(
         return result({ tab: state(), value: value.result.value ?? null })
       }
 
-      case "click":
-        await click(target(action.ref), action.button ?? "left", action.count ?? 1, action.modifiers)
+      case "click": {
+        const element = target(action.ref)
+        const box = await rect(element, true)
+        showAgentOverlay({
+          kind: "click",
+          x: box.x + box.width / 2,
+          y: box.y + box.height / 2,
+          rect: box,
+          label: `Click ${action.ref}`,
+        })
+        await click(element, action.button ?? "left", action.count ?? 1, action.modifiers)
         break
-      case "hover":
-        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...(await point(target(action.ref))) })
+      }
+      case "hover": {
+        const element = target(action.ref)
+        const box = await rect(element, true)
+        const position = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+        showAgentOverlay({ kind: "move", ...position, rect: box, label: `Hover ${action.ref}` })
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...position })
         break
+      }
       case "drag": {
         const source = target(action.from)
         const destination = target(action.to)
@@ -891,18 +1248,37 @@ export function createBrowserPage(
         break
       }
 
-      case "fill":
-        await fill(target(action.ref), action.text, signal)
+      case "fill": {
+        const element = target(action.ref)
+        const box = await rect(element, true)
+        showAgentOverlay({
+          kind: "type",
+          x: box.x + box.width / 2,
+          y: box.y + box.height / 2,
+          rect: box,
+          label: `Fill ${action.ref}`,
+        })
+        await fill(element, action.text, signal)
         break
+      }
       case "fill_form":
         for (const field of action.fields) {
           abortError(signal)
+          const element = target(field.ref)
+          const box = await rect(element, true)
+          showAgentOverlay({
+            kind: "type",
+            x: box.x + box.width / 2,
+            y: box.y + box.height / 2,
+            rect: box,
+            label: `Fill ${field.ref}`,
+          })
 
-          if (field.type === "text") await fill(target(field.ref), field.value, signal)
+          if (field.type === "text") await fill(element, field.value, signal)
 
-          if (field.type === "select") await select(target(field.ref), field.values)
+          if (field.type === "select") await select(element, field.values)
 
-          if (field.type === "check") await check(target(field.ref), field.checked)
+          if (field.type === "check") await check(element, field.checked)
         }
 
         break
@@ -917,6 +1293,12 @@ export function createBrowserPage(
         break
       case "scroll": {
         const bounds = view.getBounds()
+        showAgentOverlay({
+          kind: "scroll",
+          x: bounds.width / 2,
+          y: bounds.height / 2,
+          label: action.deltaY >= 0 ? "Scrolling down" : "Scrolling up",
+        })
         await cdp.send("Input.dispatchMouseEvent", {
           type: "mouseWheel",
           x: bounds.width / 2,
@@ -970,14 +1352,6 @@ export function createBrowserPage(
           throw new Error(
             "Choose either ref for an element screenshot or fullPage:true for the whole page. Remove the other argument before retrying.",
           )
-        await waitFor(() => view.getVisible() && win.isVisible() && !win.isMinimized(), signal, 3_000).catch(
-          (error) => {
-            if (signal.aborted) throw error
-            throw new Error(
-              "Screenshot needs a visible tab. Call browser.tabs.focus and keep its desktop window visible.",
-            )
-          },
-        )
         const element = action.ref ? await rect(target(action.ref), true) : undefined
         const metrics = await cdp.send("Page.getLayoutMetrics")
 
@@ -992,8 +1366,8 @@ export function createBrowserPage(
             : {
                 x: metrics.cssVisualViewport.pageX,
                 y: metrics.cssVisualViewport.pageY,
-                width: metrics.cssVisualViewport.clientWidth,
-                height: metrics.cssVisualViewport.clientHeight,
+                width: metrics.cssVisualViewport.clientWidth || 1000,
+                height: metrics.cssVisualViewport.clientHeight || 700,
               }
 
         const pixelRatio = contents.getZoomFactor() * electron.screen.getDisplayMatching(win.getBounds()).scaleFactor
@@ -1034,6 +1408,7 @@ export function createBrowserPage(
             promptText: action.promptText,
           })
           dialog = null
+          options.onDialog?.(null)
         }
 
         return result({ tab: state(), dialog })
@@ -1118,6 +1493,125 @@ export function createBrowserPage(
           { tab: state(), scores: report.scores, failures: report.failures },
           await Promise.all(report.files.map(transfer)),
         )
+      }
+
+      case "viewport.set": {
+        await cdp.send("Emulation.setDeviceMetricsOverride", {
+          width: action.width,
+          height: action.height,
+          deviceScaleFactor: action.deviceScaleFactor ?? 1,
+          mobile: action.mobile ?? false,
+        })
+        if (action.colorScheme) {
+          await cdp.send("Emulation.setEmulatedMedia", {
+            features: [{ name: "prefers-color-scheme", value: action.colorScheme }],
+          })
+        }
+        return result({ tab: state(), width: action.width, height: action.height })
+      }
+
+      case "viewport.reset": {
+        await cdp.send("Emulation.clearDeviceMetricsOverride")
+        await cdp.send("Emulation.setEmulatedMedia", { features: [] })
+        return result({ tab: state() })
+      }
+
+      case "pdf": {
+        const printed = await cdp.send("Page.printToPDF", {
+          landscape: action.landscape ?? false,
+          printBackground: action.printBackground ?? true,
+          scale: action.scale ?? 1,
+        })
+        const id = await files.save("page.pdf", "application/pdf", Buffer.from(printed.data, "base64"), sourceURLs())
+        return result({ tab: state() }, [await transfer(id)])
+      }
+
+      case "storage.get": {
+        if (action.kind === "cookies") {
+          const { cookies } = await cdp.send("Network.getCookies", {})
+          return result({
+            tab: state(),
+            items: cookies.map((cookie) => ({
+              name: cookie.name.slice(0, 2_048),
+              value: cookie.value.slice(0, Browser.MAX_TEXT),
+              domain: cookie.domain.slice(0, 2_048),
+              path: cookie.path.slice(0, 2_048),
+            })),
+          })
+        }
+        const storeName = action.kind === "localStorage" ? "localStorage" : "sessionStorage"
+        const raw = await contents.executeJavaScript(
+          `Object.entries(window.${storeName}).map(([name, value]) => ({ name, value: String(value) }))`,
+        )
+        const items = Schema.decodeUnknownSync(
+          Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.String })),
+        )(raw)
+        return result({ tab: state(), items })
+      }
+
+      case "storage.set": {
+        if (action.kind === "cookies") {
+          const url = contents.getURL()
+          await cdp.send("Network.setCookie", {
+            name: action.name,
+            value: action.value,
+            url: url.startsWith("http") ? url : undefined,
+            domain: action.domain,
+            path: action.path ?? "/",
+          })
+          return result({ tab: state() })
+        }
+        const storeName = action.kind === "localStorage" ? "localStorage" : "sessionStorage"
+        await contents.executeJavaScript(
+          `window.${storeName}.setItem(${JSON.stringify(action.name)}, ${JSON.stringify(action.value)})`,
+        )
+        return result({ tab: state() })
+      }
+
+      case "storage.clear": {
+        if (action.kind === "cookies" || action.kind === "all") {
+          await contents.session.clearStorageData({ storages: ["cookies"] })
+        }
+        if (action.kind === "localStorage" || action.kind === "all") {
+          await contents.executeJavaScript("window.localStorage.clear()").catch(() => undefined)
+        }
+        if (action.kind === "sessionStorage" || action.kind === "all") {
+          await contents.executeJavaScript("window.sessionStorage.clear()").catch(() => undefined)
+        }
+        return result({ tab: state() })
+      }
+
+      case "network.mock": {
+        const mockID = `mock_${crypto.randomUUID().slice(0, 8)}`
+        networkMocks.set(mockID, {
+          id: mockID,
+          urlPattern: action.urlPattern,
+          status: action.status,
+          contentType: action.contentType ?? "application/json",
+          body: action.body ?? "",
+        })
+        await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] })
+        return result({ tab: state(), mockID })
+      }
+
+      case "network.unmock": {
+        let cleared = 0
+        if (action.mockID) {
+          if (networkMocks.delete(action.mockID)) cleared = 1
+        }
+        if (!action.mockID) {
+          cleared = networkMocks.size
+          networkMocks.clear()
+        }
+        if (networkMocks.size === 0) {
+          await cdp.send("Fetch.disable").catch(() => undefined)
+        }
+        return result({ tab: state(), cleared })
+      }
+
+      case "permissions.set": {
+        options.onSitePermission?.(action.origin, action.permission, action.grant)
+        return result({ tab: state() })
       }
 
       default:

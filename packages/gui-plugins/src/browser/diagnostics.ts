@@ -24,7 +24,13 @@ const levels = ["debug", "info", "warning", "error"] as const
 // Values the model must not read; the header name still shows it was sent.
 const redacted: readonly string[] = ["cookie", "set-cookie", "authorization", "proxy-authorization"]
 
-export function createDiagnostics(cdp: Cdp) {
+export type DiagnosticsHealth = {
+  readonly consoleErrors: number
+  readonly networkErrors: number
+  readonly lastError?: string
+}
+
+export function createDiagnostics(cdp: Cdp, opts?: { readonly onHealth?: (health: DiagnosticsHealth) => void }) {
   const messages: Browser.ConsoleEntry[] = []
   const requests = new Map<string, Request>()
   // Chromium reuses one request ID across a redirect chain; every hop is retained in order.
@@ -37,6 +43,21 @@ export function createDiagnostics(cdp: Cdp) {
   let sequence = 0
   let droppedMessages = 0
   let droppedRequests = 0
+  let consoleErrors = 0
+  let networkErrors = 0
+  let lastError: string | undefined
+
+  const notifyHealth = () => {
+    if (!opts?.onHealth) return
+
+    if (lastError !== undefined) {
+      opts.onHealth({ consoleErrors, networkErrors, lastError })
+
+      return
+    }
+
+    opts.onHealth({ consoleErrors, networkErrors })
+  }
 
   const add = (
     level: (typeof levels)[number],
@@ -56,6 +77,12 @@ export function createDiagnostics(cdp: Cdp) {
     if (messages.length > 500) {
       messages.shift()
       droppedMessages++
+    }
+
+    if (level === "error") {
+      consoleErrors += 1
+      lastError = text.slice(0, 200)
+      notifyHealth()
     }
   }
 
@@ -188,6 +215,12 @@ export function createDiagnostics(cdp: Cdp) {
       failure === undefined
         ? { ...request.info, state: "completed", durationMs }
         : { ...request.info, state: "failed", failure: failure.slice(0, 2_048), durationMs }
+
+    if (failure !== undefined || (request.info.statusCode !== undefined && request.info.statusCode >= 400)) {
+      networkErrors += 1
+      lastError = failure ?? `${request.info.statusCode} ${request.info.method} ${request.info.url.slice(0, 120)}`
+      notifyHealth()
+    }
   }
 
   cdp.on("Network.requestWillBeSent", (event, sessionID) => {
@@ -304,6 +337,19 @@ export function createDiagnostics(cdp: Cdp) {
       extra.clear()
       droppedMessages = 0
       droppedRequests = 0
+      consoleErrors = 0
+      networkErrors = 0
+      lastError = undefined
+      notifyHealth()
+    },
+    summaryErrors(limit = 10) {
+      const consoleList = messages.filter((entry) => entry.level === "error").slice(-limit)
+      const networkList = Array.from(requests.values())
+        .map((item) => item.info)
+        .filter((info) => info.state === "failed" || (info.statusCode !== undefined && info.statusCode >= 400))
+        .slice(-limit)
+
+      return { consoleErrors: consoleList, networkErrors: networkList }
     },
     async enable(sessionID?: string) {
       await cdp.send("Runtime.enable", {}, sessionID)

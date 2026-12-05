@@ -11,8 +11,8 @@ export type PageShortcut = {
 }
 
 // Unshifted chords with the platform's modifier that belong to the app shell or browser pane rather than the page:
-// opening, closing or switching tabs, focusing the address field, opening settings, and toggling the file tree.
-const shellKeys = ["t", "w", "l", "n", "1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "\\"]
+// opening, closing or switching tabs, focusing the address field, finding in page, opening settings, and toggling the file tree.
+const shellKeys = ["t", "w", "l", "f", "n", "1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "\\"]
 
 // Shifted chords with the platform's modifier that belong to the app shell rather than the page: reopening a tab,
 // switching side-panel tabs, toggling the side panel, opening the command palette, or running session commands. New Window and Close Window

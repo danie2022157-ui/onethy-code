@@ -8,7 +8,13 @@ import {
   createConnection,
   unavailable,
   type Connection,
+  type CopilotEvent,
+  type DialogEvent,
+  type DownloadEvent,
+  type FindEvent,
+  type HealthEvent,
   type InspectEvent,
+  type RecordEvent,
   type Registration,
   type ShortcutEvent,
   type Zoom,
@@ -41,6 +47,21 @@ type Live = {
   dispose: () => void
 }
 
+type CopilotAction = NonNullable<CopilotEvent["action"]>
+
+type CopilotState = {
+  controlMode: CopilotEvent["controlMode"]
+  approval: CopilotEvent["approval"] | null
+  handoff: CopilotEvent["handoff"] | null
+  timeline: readonly CopilotAction[]
+}
+
+type RecordedStepItem = NonNullable<RecordEvent["step"]>
+
+type TabHealth = { consoleErrors: number; networkErrors: number; lastError?: string }
+
+type RecordState = { recording: boolean; steps: readonly RecordedStepItem[] }
+
 type ModelState = {
   attachments: Record<string, Attachment | undefined>
   /** Servers whose plugin lacks the browser RPC; sessions on them stop retrying. */
@@ -48,6 +69,12 @@ type ModelState = {
   errors: Record<string, string | undefined>
   /** Each session's page icons and zoom by tab, as this desktop reports them. */
   pages: Record<string, Record<string, PageDetail | undefined> | undefined>
+  copilot: Record<string, CopilotState | undefined>
+  find: Record<string, Record<string, { activeMatchOrdinal: number; matches: number } | undefined> | undefined>
+  downloads: Record<string, readonly DownloadEvent[] | undefined>
+  dialogs: Record<string, Record<string, DialogEvent["dialog"] | undefined> | undefined>
+  health: Record<string, Record<string, TabHealth | undefined> | undefined>
+  record: Record<string, RecordState | undefined>
 }
 
 /** A page's icon as a data URL, and its zoom factor, 1 at 100%. */
@@ -65,6 +92,8 @@ type PaneHandle = {
   inspect: () => void
   /** Focuses the address field and selects its text. */
   focusAddress: () => void
+  /** Opens the in-page find bar when visible. */
+  openFind?: () => void
   /** Runs a key press the page handed to the app, as if it was pressed in this pane. */
   press: (event: ShortcutEvent) => void
   /** Marks the pane as holding the user's focus, which the page took outside the window's document. */
@@ -91,7 +120,18 @@ export function createModel(ctx: SetupContext<typeof definition>) {
 
   const owner = getOwner()
   const history = ctx.stores.history
-  const [state, setState] = createStore<ModelState>({ attachments: {}, unsupported: {}, errors: {}, pages: {} })
+  const [state, setState] = createStore<ModelState>({
+    attachments: {},
+    unsupported: {},
+    errors: {},
+    pages: {},
+    copilot: {},
+    find: {},
+    downloads: {},
+    dialogs: {},
+    health: {},
+    record: {},
+  })
   const [panes, setPanes] = createSignal<readonly PaneHandle[]>([])
   const live = new Map<string, Live>()
   const listeners = new Map<string, (event: PaneEvent) => void>()
@@ -167,6 +207,12 @@ export function createModel(ctx: SetupContext<typeof definition>) {
     batch(() => {
       setState("attachments", id, undefined)
       setState("pages", id, undefined)
+      setState("copilot", id, undefined)
+      setState("find", id, undefined)
+      setState("downloads", id, undefined)
+      setState("dialogs", id, undefined)
+      setState("health", id, undefined)
+      setState("record", id, undefined)
     })
   }
 
@@ -221,6 +267,53 @@ export function createModel(ctx: SetupContext<typeof definition>) {
         focused: () => {
           if (sessions.current()?.key === id) panes()[0]?.focused()
         },
+        copilot: (event) => {
+          const prev = state.copilot[id] ?? { controlMode: "idle", approval: null, handoff: null, timeline: [] }
+          const nextTimeline = event.action
+            ? [
+                event.action,
+                ...prev.timeline.filter((item) => item.id !== event.action?.id),
+              ].slice(0, 20)
+            : prev.timeline
+          setState("copilot", id, {
+            controlMode: event.controlMode,
+            approval: event.approval !== undefined ? event.approval : prev.approval,
+            handoff: event.handoff !== undefined ? event.handoff : prev.handoff,
+            timeline: nextTimeline,
+          })
+        },
+        find: (event: FindEvent) => {
+          setState("find", id, (prev) => ({
+            ...prev,
+            [event.tabID]: { activeMatchOrdinal: event.activeMatchOrdinal, matches: event.matches },
+          }))
+        },
+        download: (event: DownloadEvent) => {
+          setState("downloads", id, (prev = []) =>
+            [event, ...prev.filter((item) => item.id !== event.id)].slice(0, 30),
+          )
+        },
+        dialog: (event: DialogEvent) => {
+          setState("dialogs", id, (prev) => ({
+            ...prev,
+            [event.tabID]: event.dialog,
+          }))
+        },
+        health: (event: HealthEvent) => {
+          setState("health", id, (prev) => ({
+            ...prev,
+            [event.tabID]: {
+              consoleErrors: event.consoleErrors,
+              networkErrors: event.networkErrors,
+              ...(event.lastError !== undefined ? { lastError: event.lastError } : {}),
+            },
+          }))
+        },
+        record: (event: RecordEvent) => {
+          const prev = state.record[id] ?? { recording: false, steps: [] }
+          const nextSteps = event.step ? [...prev.steps, event.step].slice(-80) : prev.steps
+          setState("record", id, { recording: event.recording, steps: nextSteps })
+        },
         change: (next, mirror, native) => {
           if (next.error === "browser.pane.unsupported") {
             setState("unsupported", ref.server.id, true)
@@ -235,6 +328,7 @@ export function createModel(ctx: SetupContext<typeof definition>) {
           }
 
           batch(() => {
+            if (!next.error && next.browser) setState("errors", id, undefined)
             setState(
               "attachments",
               id,
@@ -388,7 +482,8 @@ export function createModel(ctx: SetupContext<typeof definition>) {
     const failed = (cause: unknown) => {
       if (action.type === "tabs.open") opening.delete(id)
 
-      if (!unavailable(cause)) setState("errors", id, describe(cause instanceof Error ? cause.message : ""))
+      if (unavailable(cause) || (cause instanceof Error && cause.message === "browser.pane.registration.closed")) return
+      setState("errors", id, describe(cause instanceof Error ? cause.message : ""))
     }
 
     const connection = live.get(id)?.connection
@@ -462,6 +557,48 @@ export function createModel(ctx: SetupContext<typeof definition>) {
     site: (session: Session, tabID: Browser.TabID) => live.get(session.key)?.connection.site(tabID),
     /** Deletes the page's cookies and stored data, and reloads it. */
     clearSite: (session: Session, tabID: Browser.TabID) => live.get(session.key)?.connection.clearSite(tabID),
+    control: (session: Session, tabID: Browser.TabID, mode: "pause" | "resume" | "readonly" | "writable") =>
+      live.get(session.key)?.connection.control(tabID, mode),
+    resolveApproval: (session: Session, id: string, decision: "once" | "always" | "deny") =>
+      live.get(session.key)?.connection.resolveApproval(id, decision),
+    resolveHandoff: (session: Session, id: string, note?: string) =>
+      live.get(session.key)?.connection.resolveHandoff(id, note),
+    openIncognito: (session: Session, url?: string) => live.get(session.key)?.connection.openIncognito(url),
+    profiles: (session: Session, action: "list" | "select" | "create" | "delete", opts?: { id?: string; name?: string }) =>
+      live.get(session.key)?.connection.profiles(action, opts),
+    devtools: (session: Session, tabID: Browser.TabID, action: "toggle" | "open" | "close") =>
+      live.get(session.key)?.connection.devtools(tabID, action),
+    inspectData: (session: Session, tabID: Browser.TabID, kind: "console" | "network" | "storage") =>
+      live.get(session.key)?.connection.inspectData(tabID, kind),
+    findInPage: (
+      session: Session,
+      tabID: Browser.TabID,
+      text: string,
+      opts?: { forward?: boolean; findNext?: boolean; stop?: boolean },
+    ) => live.get(session.key)?.connection.findInPage(tabID, text, opts),
+    openDownload: (session: Session, path: string, action: "open" | "reveal") =>
+      live.get(session.key)?.connection.openDownload(path, action),
+    networkDetail: (session: Session, tabID: Browser.TabID, requestID: string) =>
+      live.get(session.key)?.connection.networkDetail(tabID, requestID),
+    errorSnapshot: (session: Session, tabID: Browser.TabID) =>
+      live.get(session.key)?.connection.errorSnapshot(tabID),
+    throttle: (session: Session, tabID: Browser.TabID, preset: "online" | "fast3g" | "slow3g" | "offline") =>
+      live.get(session.key)?.connection.throttle(tabID, preset),
+    bookmarks: (session: Session, action: "list" | "toggle" | "remove", opts?: { url?: string; title?: string; id?: string }) =>
+      live.get(session.key)?.connection.bookmarks(action, opts),
+    record: (session: Session, tabID: Browser.TabID, action: "start" | "stop" | "clear") => {
+      if (action === "clear") {
+        setState("record", session.key, { recording: false, steps: [] })
+      }
+
+      return live.get(session.key)?.connection.record(tabID, action)
+    },
+    copilot: (session: Session) => state.copilot[session.key],
+    findResult: (session: Session, tabID: string) => state.find[session.key]?.[tabID],
+    downloads: (session: Session) => state.downloads[session.key] ?? [],
+    dialog: (session: Session, tabID: string) => state.dialogs[session.key]?.[tabID] ?? null,
+    health: (session: Session, tabID: string) => state.health[session.key]?.[tabID],
+    recorder: (session: Session) => state.record[session.key] ?? { recording: false, steps: [] },
     /** Pages the browser showed, newest first. */
     visits: () => history.value.visits,
     clearHistory: () => {

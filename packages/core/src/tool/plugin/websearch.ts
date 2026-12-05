@@ -20,7 +20,8 @@ const httpErrors = new Map([
 export const description = `Search the web using the user's selected search integration and return summarized results with URL citations. Use this for current information beyond knowledge cutoff.
 
 Optionally pass \`domain\` to prioritize results from a specific website (for example "docs.python.org" or "developer.mozilla.org").
-The current year is ${new Date().getFullYear()}. Use this year when searching for recent information or current events.`
+The current year is ${new Date().getFullYear()}. Use this year when searching for recent information or current events.
+This runs silently in the background and does not display pages in OnethyCode's native browser; when the user asks to browse or open sites visibly in the built-in browser, use web_browser (or browser.*).`
 
 export const Input = Schema.Struct({
   query: Schema.String.annotate({ description: "Websearch query" }),
