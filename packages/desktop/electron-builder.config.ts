@@ -59,11 +59,22 @@ function linuxExecutableName(appId: string): string {
   return appId.replace(/\.desktop$/, "")
 }
 
+function resolveCompression() {
+  const raw = process.env.OPENCODE_INSTALLER_COMPRESSION
+
+  if (raw === "store" || raw === "normal" || raw === "maximum") return raw
+
+  return undefined
+}
+
 const getBase = (appId: string): Configuration => {
   const target = getCurrentCli()
   const desktopName = `${appId}.desktop`
+  const compression = resolveCompression()
+  const fastNsis = process.env.OPENCODE_NSIS_FAST === "1"
+  const skipRebuild = process.env.OPENCODE_SKIP_REBUILD === "1"
 
-  return {
+  const config: Configuration = {
     artifactName: "opencode-desktop-${os}-${arch}.${ext}",
     directories: {
       output: "dist",
@@ -194,6 +205,17 @@ const getBase = (appId: string): Configuration => {
       target: ["AppImage", "deb", "rpm"],
     },
   }
+
+  if (compression) config.compression = compression
+
+  if (skipRebuild) config.npmRebuild = false
+
+  if (fastNsis && config.nsis) {
+    config.nsis.useZip = true
+    config.nsis.differentialPackage = false
+  }
+
+  return config
 }
 
 export function getConfig() {

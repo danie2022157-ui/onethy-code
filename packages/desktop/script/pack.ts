@@ -22,6 +22,8 @@ const os =
 
 const app = process.env.OPENCODE_DESKTOP_APP
 
+const combined = process.env.OPENCODE_WINDOWS_COMBINED === "1"
+
 const flags = [`--${os}`, `--${cli.cpu}`, "--publish", "never", "--config", "electron-builder.config.ts"]
 
 process.chdir(dir)
@@ -55,7 +57,20 @@ if (!app && os === "mac") {
   await $`tar -cf ${path.join(out, `opencode-desktop-mac-${cli.cpu}.app.tar`)} -C ${parent} ${bundles[0]}`
 }
 
-if (!app && os === "win") {
+if (!app && os === "win" && combined) {
+  await $`bunx electron-builder ${flags}`
+  const unpacked = path.join("dist", cli.cpu === "arm64" ? "win-arm64-unpacked" : "win-unpacked")
+  const updateConfig = path.join(unpacked, "resources", "app-update.yml")
+
+  if (!(await Bun.file(updateConfig).exists())) {
+    await writeUpdateConfig(path.join(unpacked, "resources"))
+  }
+
+  await cp(unpacked, path.join(out, "app"), { recursive: true })
+  await cp(`dist/opencode-desktop-win-${cli.cpu}.exe`, path.join(out, `opencode-desktop-win-${cli.cpu}.exe`))
+}
+
+if (!app && os === "win" && !combined) {
   await $`bunx electron-builder ${flags} --dir`
   const unpacked = path.join("dist", cli.cpu === "arm64" ? "win-arm64-unpacked" : "win-unpacked")
   await writeUpdateConfig(path.join(unpacked, "resources"))

@@ -30,9 +30,10 @@ export async function buildAppArchive(channel: string, options?: { skipBuild?: b
 // web UI. Each runs on the thread pool, which keeps the build to about a minute. Beta builds on every push and only
 // bundles the CLI into the desktop app, so it keeps quality 6, which takes a few seconds.
 function compress(body: Buffer, channel: string) {
+  const quality = process.env.OPENCODE_FAST_BUILD === "1" ? 4 : channel === "beta" ? 6 : 11
   return promisify(brotliCompress)(body, {
     params: {
-      [constants.BROTLI_PARAM_QUALITY]: channel === "beta" ? 6 : 11,
+      [constants.BROTLI_PARAM_QUALITY]: quality,
       [constants.BROTLI_PARAM_SIZE_HINT]: body.length,
     },
   })
