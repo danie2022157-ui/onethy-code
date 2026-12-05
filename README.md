@@ -14,6 +14,9 @@ Roteamento de modelos · Agentes especializados · Agents Window Desktop · MCPs
 [![Bun](https://img.shields.io/badge/Bun-1.4.4-F6E9D8?style=flat-square&logo=bun&logoColor=black)](https://bun.sh/)
 [![CLI + TUI + Desktop](https://img.shields.io/badge/Interface-CLI%20%2B%20TUI%20%2B%20Desktop-161616?style=flat-square)](#interface-e-comandos)
 
+<a href="https://github.com/danie2022157-ui/onethy-code/releases/latest/download/OnethyCode-Setup.exe"><img src="https://img.shields.io/badge/Download-Windows%20x64-C8A45D?style=for-the-badge&logo=windows&logoColor=white" alt="Download OnethyCode para Windows" /></a>
+<a href="https://github.com/danie2022157-ui/onethy-code/releases/latest"><img src="https://img.shields.io/github/v/release/danie2022157-ui/onethy-code?style=for-the-badge&label=Vers%C3%A3o&color=161616" alt="Última versão" /></a>
+
 <img src="assets/onethy-code-hero.jpg" width="94%" alt="OnethyCode — ambiente de engenharia de software com agentes de IA" />
 
 **Planeje. Pesquise. Programe. Teste. Revise. Continue.**
@@ -31,7 +34,9 @@ Roteamento de modelos · Agentes especializados · Agents Window Desktop · MCPs
 
 **Opção 1 — Instalador independente `.exe` (não exige Node.js nem Bun)**
 
-Execute o instalador compilado `OnethyCode-Setup.exe` (gerado em `dist/installer/` via `bun run build:installer` ou baixado nas Releases). Ele instala o aplicativo Desktop de produção (`OnethyCode.exe`) e registra automaticamente os comandos `onethy`, `onethy-code`, `omni`, `omnicode` (e `opencode`, se não houver outro instalado) no terminal.
+[**⬇ Baixar OnethyCode-Setup.exe (última versão)**](https://github.com/danie2022157-ui/onethy-code/releases/latest/download/OnethyCode-Setup.exe)
+
+Execute o instalador compilado `OnethyCode-Setup.exe` (gerado em `dist/installer/` via `bun run build:installer` ou baixado nas [Releases](https://github.com/danie2022157-ui/onethy-code/releases/latest)). Ele instala o aplicativo Desktop de produção (`OnethyCode.exe`) e registra automaticamente os comandos `onethy`, `onethy-code`, `omni`, `omnicode` (e `opencode`, se não houver outro instalado) no terminal.
 
 **Opção 2 — Pelo repositório (1 clique ou PowerShell; instala Node.js LTS, Bun e dependências automaticamente)**
 
