@@ -122,7 +122,7 @@ async function copyCliToResources(pkg: string, dest: string) {
   )
 
   if (!manifest) throw new Error(`Bundled CLI package has no version: ${pkg}`)
-  await Bun.write(versionFile(dest), "2.2.2 (OnethyCode)")
+  await Bun.write(versionFile(dest), `${manifest.version} (OnethyCode)`)
 }
 
 export function versionFile(cli: string) {

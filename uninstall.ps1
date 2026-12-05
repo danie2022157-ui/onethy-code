@@ -66,6 +66,23 @@ if (Test-Path -LiteralPath $desktopRoot -PathType Container) {
   }
 }
 
+$stagedCliRoot = Join-Path $env:APPDATA "ai.opencode.desktop\cli"
+try {
+  Get-CimInstance Win32_Process -Filter "Name = 'opencode-cli.exe'" -ErrorAction SilentlyContinue | Where-Object {
+    $_.ExecutablePath -and $_.ExecutablePath.StartsWith($stagedCliRoot, [System.StringComparison]::OrdinalIgnoreCase)
+  } | ForEach-Object {
+    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+  }
+} catch {}
+if (Test-Path -LiteralPath $stagedCliRoot -PathType Container) {
+  try {
+    Remove-Item -LiteralPath $stagedCliRoot -Recurse -Force
+    Write-Host "[OK] Removed $stagedCliRoot"
+  } catch {
+    $failures += "$stagedCliRoot : $_"
+  }
+}
+
 if ($failures.Count -gt 0) {
   Write-Host "Some items could not be removed. Close OnethyCode and retry:" -ForegroundColor Yellow
   $failures | ForEach-Object { Write-Host "[!] $_" -ForegroundColor Yellow }

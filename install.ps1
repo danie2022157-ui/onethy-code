@@ -505,6 +505,26 @@ if (-not $SkipDesktop) {
   $installedDesktopExe = $installedExe
   Write-Host "[OK] Aplicacao desktop de producao instalada em: $desktopInstallApp" -ForegroundColor Green
 
+  $stagedCliRoot = Join-Path $env:APPDATA "ai.opencode.desktop\cli"
+  try {
+    Get-CimInstance Win32_Process -Filter "Name = 'opencode-cli.exe'" -ErrorAction SilentlyContinue | Where-Object {
+      $_.ExecutablePath -and $_.ExecutablePath.StartsWith($stagedCliRoot, [System.StringComparison]::OrdinalIgnoreCase)
+    } | ForEach-Object {
+      Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+  } catch {}
+  try {
+    if (Test-Path -LiteralPath $stagedCliRoot -PathType Container) {
+      Remove-Item -LiteralPath $stagedCliRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+  } catch {}
+  try {
+    $obsoleteProdService = Join-Path $env:LOCALAPPDATA "omnicode\state\service-prod.json"
+    if (Test-Path -LiteralPath $obsoleteProdService -PathType Leaf) {
+      Remove-Item -LiteralPath $obsoleteProdService -Force -ErrorAction SilentlyContinue
+    }
+  } catch {}
+
   $copiedIcon = Join-Path $desktopInstallApp "icon.ico"
   $iconCandidates = @(
     (Join-Path $currentDir "packages\desktop\resources\icons\icon.ico"),
