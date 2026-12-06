@@ -18,6 +18,7 @@ import { createStore } from "solid-js/store"
 import { useGlobal } from "@/runtime/server/runtime"
 import { inferHomeDirectory } from "@/runtime/server/global-sync/bootstrap"
 import { useLanguage } from "@/runtime/i18n/language"
+import { useOnethyI18n } from "@/runtime/i18n/onethy"
 import { ServerConnection, serverName } from "@/runtime/server/registry"
 import { pathKey } from "@/workspaces/path-key"
 import type { LocationRef } from "@opencode/client/promise"
@@ -66,6 +67,7 @@ export function DirectoryPickerDialog(props: DirectoryPickerDialogProps) {
   const sdk = serverCtx.sdk
   const dialog = useDialog()
   const language = useLanguage()
+  const { tr } = useOnethyI18n()
   const policy = pickerMode(props.mode ?? "directory", props.start)
 
   const action = {
@@ -82,6 +84,13 @@ export function DirectoryPickerDialog(props: DirectoryPickerDialogProps) {
     loading: false,
     error: false,
     rootValid: false,
+    remoteAction: "none" as "none" | "mkdir" | "clone",
+    newFolderName: "",
+    newFolderInitGit: true,
+    cloneUrl: "",
+    cloneName: "",
+    actionBusy: false,
+    actionError: undefined as string | undefined,
   })
 
   const listings = new Map<string, Promise<Array<{ name: string; type: "file" | "directory" }> | undefined>>()
@@ -667,6 +676,75 @@ export function DirectoryPickerDialog(props: DirectoryPickerDialogProps) {
 
   onCleanup(() => tree?.cleanUp())
 
+  const activeDirectory = () => state.selected || state.root || start() || home() || "/"
+
+  const createNewFolder = async (event: Event) => {
+    event.preventDefault()
+    const folder = state.newFolderName.trim()
+
+    if (!folder || state.actionBusy) return
+    const base = activeDirectory()
+    const sep = base.includes("\\") ? "\\" : "/"
+    const normalizedBase = base.endsWith("/") || base.endsWith("\\") ? base.slice(0, -1) : base
+    const targetPath = folder.startsWith("/") || folder.startsWith("~") ? folder : `${normalizedBase}${sep}${folder}`
+
+    setState({ actionBusy: true, actionError: undefined })
+
+    try {
+      const result = await sdk.api.experimental.file.mkdir({
+        path: targetPath,
+        initGit: state.newFolderInitGit,
+      })
+
+      setState({
+        actionBusy: false,
+        remoteAction: "none",
+        newFolderName: "",
+        actionError: undefined,
+      })
+      listings.clear()
+      await navigate(result.data.path)
+    } catch (error) {
+      setState({
+        actionBusy: false,
+        actionError: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
+  const cloneRepository = async (event: Event) => {
+    event.preventDefault()
+    const url = state.cloneUrl.trim()
+
+    if (!url || state.actionBusy) return
+    const parentDir = activeDirectory()
+
+    setState({ actionBusy: true, actionError: undefined })
+
+    try {
+      const result = await sdk.api.experimental.git.clone({
+        url,
+        parentDir,
+        name: state.cloneName.trim() || undefined,
+      })
+
+      setState({
+        actionBusy: false,
+        remoteAction: "none",
+        cloneUrl: "",
+        cloneName: "",
+        actionError: undefined,
+      })
+      listings.clear()
+      await navigate(result.data.directory)
+    } catch (error) {
+      setState({
+        actionBusy: false,
+        actionError: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
   return (
     <Dialog size="large" fit class="directory-picker">
       <DialogHeader>
@@ -731,7 +809,93 @@ export function DirectoryPickerDialog(props: DirectoryPickerDialogProps) {
             >
               {language.t("dialog.directory.parent")}
             </Button>
+            <Show when={(props.mode ?? "directory") === "directory"}>
+              <Button
+                size="normal"
+                variant={state.remoteAction === "mkdir" ? "neutral" : "ghost"}
+                onClick={() =>
+                  setState({
+                    remoteAction: state.remoteAction === "mkdir" ? "none" : "mkdir",
+                    actionError: undefined,
+                  })
+                }
+              >
+                {tr("New folder", "Nova pasta")}
+              </Button>
+              <Button
+                size="normal"
+                variant={state.remoteAction === "clone" ? "neutral" : "ghost"}
+                onClick={() =>
+                  setState({
+                    remoteAction: state.remoteAction === "clone" ? "none" : "clone",
+                    actionError: undefined,
+                  })
+                }
+              >
+                {tr("Clone Git", "Clonar Git")}
+              </Button>
+            </Show>
           </div>
+          <Show when={state.remoteAction === "mkdir"}>
+            <form
+              class="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-v2-border-border-muted bg-v2-background-bg-layer-02 p-2"
+              onSubmit={(event) => void createNewFolder(event)}
+            >
+              <TextInput
+                type="text"
+                class="min-w-[160px] flex-1"
+                placeholder={tr("Folder name (e.g. my-app)", "Nome da pasta (ex: meu-app)")}
+                value={state.newFolderName}
+                disabled={state.actionBusy}
+                autofocus
+                onInput={(e) => setState("newFolderName", e.currentTarget.value)}
+              />
+              <label class="inline-flex cursor-pointer items-center gap-1.5 text-[11.5px] text-v2-text-text-muted select-none">
+                <input
+                  type="checkbox"
+                  checked={state.newFolderInitGit}
+                  onChange={(e) => setState("newFolderInitGit", e.currentTarget.checked)}
+                />
+                <span>{tr("Init Git", "Iniciar Git")}</span>
+              </label>
+              <Button size="small" variant="contrast" type="submit" disabled={state.actionBusy || !state.newFolderName.trim()}>
+                {tr("Create", "Criar")}
+              </Button>
+              <Show when={state.actionError}>
+                <div class="w-full text-[11px] text-v2-state-fg-danger">{state.actionError}</div>
+              </Show>
+            </form>
+          </Show>
+          <Show when={state.remoteAction === "clone"}>
+            <form
+              class="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-v2-border-border-muted bg-v2-background-bg-layer-02 p-2"
+              onSubmit={(event) => void cloneRepository(event)}
+            >
+              <TextInput
+                type="text"
+                class="min-w-[200px] flex-1"
+                placeholder={tr("Git repository URL (https://... or git@...)", "URL do repositório Git")}
+                value={state.cloneUrl}
+                disabled={state.actionBusy}
+                autofocus
+                onInput={(e) => setState("cloneUrl", e.currentTarget.value)}
+              />
+              <TextInput
+                type="text"
+                class="w-36"
+                placeholder={tr("Folder (optional)", "Pasta (opcional)")}
+                value={state.cloneName}
+                disabled={state.actionBusy}
+                onInput={(e) => setState("cloneName", e.currentTarget.value)}
+              />
+              <Button size="small" variant="contrast" type="submit" disabled={state.actionBusy || !state.cloneUrl.trim()}>
+                {tr("Clone", "Clonar")}
+              </Button>
+              <Show when={state.actionError}>
+                <div class="w-full text-[11px] text-v2-state-fg-danger">{state.actionError}</div>
+              </Show>
+            </form>
+          </Show>
           <Show when={state.suggestionsOpen && currentSuggestions().length > 0}>
             <div id="directory-picker-suggestions" role="listbox" class="directory-picker-suggestions">
               <For each={currentSuggestions()}>

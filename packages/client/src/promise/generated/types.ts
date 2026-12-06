@@ -4302,6 +4302,14 @@ export type ExperimentalFileUnwatchInput = {
 
 export type ExperimentalFileUnwatchOutput = void
 
+export type ExperimentalFileMkdirInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly path: string
+  readonly initGit?: boolean | undefined
+}
+
+export type ExperimentalFileMkdirOutput = { location: LocationPublicRef; data: FileSystemWrite }
+
 export type CommandListInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 
 export type CommandListOutput = { location: LocationPublicRef; data: Array<CommandInfo> }
@@ -4849,6 +4857,15 @@ export type ExperimentalGitRemoteRemoveInput = {
 
 export type ExperimentalGitRemoteRemoveOutput = { location: LocationPublicRef; data: GitActionResult }
 
+export type ExperimentalGitCloneInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly url: string
+  readonly parentDir: string
+  readonly name?: string | undefined
+}
+
+export type ExperimentalGitCloneOutput = { location: LocationPublicRef; data: { directory: string } }
+
 export type VcsInitInput = {
   readonly location?: { readonly directory?: string | undefined } | undefined
   readonly provider?: string | undefined
@@ -5185,6 +5202,12 @@ export type FileUnwatchInput = ExperimentalFileUnwatchInput
 /** @deprecated Use `ExperimentalFileUnwatchOutput`. Removed in the next minor. */
 export type FileUnwatchOutput = ExperimentalFileUnwatchOutput
 
+/** @deprecated Use `ExperimentalFileMkdirInput`. Removed in the next minor. */
+export type FileMkdirInput = ExperimentalFileMkdirInput
+
+/** @deprecated Use `ExperimentalFileMkdirOutput`. Removed in the next minor. */
+export type FileMkdirOutput = ExperimentalFileMkdirOutput
+
 /** @deprecated Use `ExperimentalGitSummaryInput`. Removed in the next minor. */
 export type GitSummaryInput = ExperimentalGitSummaryInput
 
@@ -5334,6 +5357,12 @@ export type GitRemoteRemoveInput = ExperimentalGitRemoteRemoveInput
 
 /** @deprecated Use `ExperimentalGitRemoteRemoveOutput`. Removed in the next minor. */
 export type GitRemoteRemoveOutput = ExperimentalGitRemoteRemoveOutput
+
+/** @deprecated Use `ExperimentalGitCloneInput`. Removed in the next minor. */
+export type GitCloneInput = ExperimentalGitCloneInput
+
+/** @deprecated Use `ExperimentalGitCloneOutput`. Removed in the next minor. */
+export type GitCloneOutput = ExperimentalGitCloneOutput
 
 /** @deprecated Use `ExperimentalMigrationV1StatusOutput`. Removed in the next minor. */
 export type MigrationV1StatusOutput = ExperimentalMigrationV1StatusOutput

@@ -97,4 +97,8 @@ export const api: ElectronAPI = {
   setForceFocus: (enabled) => invoke("AppSetForceFocus", { enabled }),
   recordFatalRendererError: (error) => invoke("AppRecordFatalRendererError", { error }),
   setNativeTranslations: (bundle) => invoke("AppSetNativeTranslations", { value: bundle }),
+  openSshWindow: (input) => invoke("WindowOpenSshWindow", input),
+  focusLocalWindow: () => invoke("WindowFocusLocalWindow"),
+  consumeInitialSshHosts: () => invoke("WindowConsumeInitialSshHosts").then(mutable),
+  onSshHostRequested: (cb) => listen("SshHostRequested", (event) => cb(mutable(event.destinations))),
 }

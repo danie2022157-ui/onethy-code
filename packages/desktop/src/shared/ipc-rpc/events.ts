@@ -70,6 +70,10 @@ export class PluginMenubarItemsChanged extends Schema.TaggedClass<PluginMenubarI
   { items: Schema.Array(PluginMenubarItem) },
 ) {}
 
+export class SshHostRequested extends Schema.TaggedClass<SshHostRequested>()("SshHostRequested", {
+  destinations: Schema.Array(Schema.String),
+}) {}
+
 export const DesktopEvent = Schema.Union([
   DeepLinksOpened,
   MenuCommandTriggered,
@@ -84,6 +88,7 @@ export const DesktopEvent = Schema.Union([
   PluginsChanged,
   PluginGuisChanged,
   PluginMenubarItemsChanged,
+  SshHostRequested,
 ])
 
 export type DesktopEvent = Schema.Schema.Type<typeof DesktopEvent>

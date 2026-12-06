@@ -6,6 +6,7 @@ import type { Plugin } from "@opencode/plugin/gui/main"
 import { SshFailure } from "./command"
 import { Ssh, SshConfig } from "./contract"
 import { createSshController } from "./controller"
+import { readSshConfigFile, upsertSshConfigHost } from "./ssh-config"
 
 const setup: Plugin.MainSetup = async (ctx) => {
   const cli = ctx.cli
@@ -15,6 +16,10 @@ const setup: Plugin.MainSetup = async (ctx) => {
     schema: Schema.Array(SshConfig),
     initial: [],
     from: { settings: "ssh.servers" },
+  })
+  const hidden = builtinMainContext(ctx).storage.store("hiddenHosts", {
+    schema: Schema.Array(Schema.String),
+    initial: [],
   })
 
   // Each resource's teardown is registered as it is acquired, so a setup that fails or is aborted part way releases
@@ -46,7 +51,11 @@ const setup: Plugin.MainSetup = async (ctx) => {
 
   const provider = ctx.provide(Ssh, {
     // Each window sees only the prompts of the attempts it started.
-    state: (window: number) => ({ ...runtime.runSync(controller.state(window)), revision: status.revision }),
+    state: (window: number) => ({
+      ...runtime.runSync(controller.state(window)),
+      revision: status.revision,
+      hiddenHosts: [...hidden.value],
+    }),
     start: async (input, caller) => {
       await runtime.runPromise(controller.start(input, input.background ? undefined : caller.window))
 
@@ -57,6 +66,44 @@ const setup: Plugin.MainSetup = async (ctx) => {
       runtime.runPromise(controller.respond(input.id, input.prompt, input.value, caller.window)),
     cancel: (input, caller) => runtime.runPromise(controller.cancel(input.id, caller.window)),
     forget: (input) => runtime.runPromise(controller.forget(input.id).pipe(Effect.orDie)),
+    stopRemote: async (input) => {
+      await runtime.runPromise(controller.stopRemote(input.id).pipe(Effect.orDie))
+      push()
+    },
+    listConfig: (input) => readSshConfigFile(input.configFile),
+    saveConfigHost: async (input) => {
+      try {
+        const result = await upsertSshConfigHost(input)
+
+        return { ok: true, configFile: result.configFile }
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    },
+    chooseConfigFile: async () => {
+      try {
+        const { BrowserWindow, dialog } = await import("electron")
+        const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+        const options = {
+          title: "Select SSH Config File",
+          properties: ["openFile" as const, "showHiddenFiles" as const],
+        }
+        const picked = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+
+        if (picked.canceled || picked.filePaths.length === 0) return null
+
+        return picked.filePaths[0] ?? null
+      } catch {
+        return null
+      }
+    },
+    setHiddenHosts: async (input) => {
+      const next = [...new Set(input.keys)]
+      hidden.set(next)
+      push()
+
+      return next
+    },
   })
 
   function push() {

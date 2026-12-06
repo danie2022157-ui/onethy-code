@@ -166,7 +166,7 @@ export function AuxFileEditorTab(props: { path: string; line?: number }) {
               <SaveDiskIcon size={13} class={dirty() ? "text-v2-text-text-accent" : undefined} />
             </button>
           </Tooltip>
-          <Show when={platform.platform === "desktop" && Boolean(platform.revealPath)}>
+          <Show when={platform.platform === "desktop" && !platform.windowRemote && Boolean(platform.revealPath)}>
             <Tooltip placement="bottom" value={tr("Reveal in File Manager", "Mostrar no Explorador")}>
               <button
                 type="button"

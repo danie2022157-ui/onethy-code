@@ -10,4 +10,6 @@ export const BACKGROUND_COLOR_KEY = "backgroundColor"
 
 export const WINDOW_IDS_KEY = "windowIds"
 
+export const WINDOW_REMOTES_KEY = "windowRemotes"
+
 export const BUNDLED_CLI_VERSION_KEY = "bundledCliVersion"

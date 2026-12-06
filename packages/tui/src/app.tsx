@@ -68,6 +68,7 @@ import { DialogMcp } from "./component/dialog-mcp"
 import { DialogUsage } from "./component/usage"
 import { DialogStatus } from "./component/dialog-status"
 import { DialogGit } from "./component/dialog-git"
+import { DialogSsh } from "./component/dialog-ssh"
 import { DialogConfig } from "./component/dialog-config"
 import { DialogDebug } from "./component/dialog-debug"
 import { DialogLogs } from "./component/dialog-logs"
@@ -1305,6 +1306,15 @@ function App() {
         slash: { name: "git", aliases: ["vcs"] },
         run: () => {
           dialog.replace(() => <DialogGit />)
+        },
+        category: "System",
+      },
+      {
+        name: "opencode.ssh",
+        title: "Open SSH Host",
+        slash: { name: "ssh" },
+        run: () => {
+          dialog.replace(() => <DialogSsh />)
         },
         category: "System",
       },

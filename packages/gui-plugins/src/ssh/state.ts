@@ -9,6 +9,7 @@ export type SshController = ReturnType<typeof createSshController>
 
 export function createSshController(input: {
   items: () => readonly SshItem[]
+  hiddenHosts?: () => readonly string[]
   /** Undefined while the main side is loading or gone. */
   api: Accessor<IpcClient<(typeof Ssh)["spec"]> | undefined>
   /** Resolves once this window's state includes `revision`. */
@@ -104,6 +105,8 @@ export function createSshController(input: {
 
   return {
     item,
+    items: () => input.items(),
+    hiddenHosts: () => input.hiddenHosts?.() ?? [],
     submitting: (id: string) => !!attempts[id]?.submitting,
     error: (id: string) => !!attempts[id]?.error,
     answered: (id: string) =>
@@ -190,6 +193,13 @@ export function createSshController(input: {
       )
     },
     restore: (config: SshConfig) => input.api()?.start({ ...config, background: true }),
+    forget: (id: string) => input.api()?.forget({ id }),
+    stopRemote: (id: string) => input.api()?.stopRemote({ id }),
+    listConfig: (configFile?: string) => input.api()?.listConfig({ configFile }),
+    saveConfigHost: (host: Parameters<IpcClient<(typeof Ssh)["spec"]>["saveConfigHost"]>[0]) =>
+      input.api()?.saveConfigHost(host),
+    chooseConfigFile: () => input.api()?.chooseConfigFile({}),
+    setHiddenHosts: (keys: readonly string[]) => input.api()?.setHiddenHosts({ keys: [...keys] }),
     /** Waits for a healthy tunnel, starting one in the background when the last one dropped. */
     resolve: (id: string, signal: AbortSignal) =>
       Effect.runPromise(

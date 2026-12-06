@@ -2,6 +2,7 @@ import { app, BrowserWindow, systemPreferences } from "electron"
 import { Effect } from "effect"
 import { WindowRpcs } from "../../shared/ipc-rpc"
 import { IpcPortHandoff } from "../ipc-transport"
+import { ApplicationLifecycle } from "../lifecycle"
 import {
   getPinchZoomEnabled,
   setPinchZoomEnabled,
@@ -18,6 +19,7 @@ import { sender } from "./context"
 export const windowHandlers = WindowRpcs.toLayer(
   Effect.gen(function* () {
     const handoff = yield* IpcPortHandoff
+    const lifecycle = yield* ApplicationLifecycle.Service
 
     return WindowRpcs.of({
       WindowRequestMicrophone: () =>
@@ -68,6 +70,15 @@ export const windowHandlers = WindowRpcs.toLayer(
 
           if (win) setTrafficLightsPosition(win, position)
         }),
+      WindowOpenSshWindow: (input) =>
+        Effect.sync(() => {
+          lifecycle.openSshWindow(input)
+        }),
+      WindowFocusLocalWindow: () =>
+        Effect.sync(() => {
+          lifecycle.focusLocalWindow()
+        }),
+      WindowConsumeInitialSshHosts: () => Effect.sync(() => lifecycle.consumeInitialSshHosts()),
     })
   }),
 )

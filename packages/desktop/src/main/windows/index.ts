@@ -8,7 +8,8 @@ import { DesktopStorage } from "../storage"
 import { getStore } from "../storage/store"
 import { WINDOW_IDS_KEY } from "../storage/keys"
 import { windowDataFile } from "../../shared/ipc-transport"
-import { windowArguments } from "./bootstrap"
+import type { WindowRemote } from "../../shared/window-bootstrap"
+import { getStoredWindowRemote, setStoredWindowRemote, windowArguments } from "./bootstrap"
 import {
   getBackgroundColor,
   getPinchZoomEnabled,
@@ -45,6 +46,8 @@ const registry = createWindowRegistry<BrowserWindow>({
   read: () => getStore().get(WINDOW_IDS_KEY),
   write: (ids) => getStore().set(WINDOW_IDS_KEY, ids),
 })
+
+const windowRemotes = new Map<string, WindowRemote>()
 
 const opened = new Set<(win: BrowserWindow) => void>()
 
@@ -148,7 +151,12 @@ export const mainWindows = Effect.fn("Window.make")(function* () {
     return list.map((id) => create(id, usable?.id === id ? usable : undefined))
   }
 
-  const create = (id: string = randomUUID(), early?: EarlyWindow) => {
+  const create = (id: string = randomUUID(), early?: EarlyWindow, options?: { remote?: WindowRemote }) => {
+    const remote = options?.remote ?? getStoredWindowRemote(id)
+
+    if (options?.remote) setStoredWindowRemote(id, options.remote)
+
+    if (remote) windowRemotes.set(id, remote)
     const stateFile = path.join(app.getPath("userData"), windowStateFile(id))
     const state = early?.state ?? resolveWindowState(readWindowState(stateFile), { width: 1280, height: 800 }, displays)
     const appearance = windowAppearance(path, paths)
@@ -163,9 +171,10 @@ export const mainWindows = Effect.fn("Window.make")(function* () {
         show: false,
         autoHideMenuBar: true,
         ...appearance,
+        title: remote ? `OnethyCode (SSH: ${remote.hostLabel})` : "OnethyCode",
         webPreferences: {
           ...appearance.webPreferences,
-          additionalArguments: windowArguments(id),
+          additionalArguments: windowArguments(id, remote),
         },
       })
 
@@ -234,7 +243,10 @@ export const mainWindows = Effect.fn("Window.make")(function* () {
     // Windows emits session-end, but not before-quit, during shutdown and logoff.
     win.on("session-end", () => registry.setQuitting())
     win.on("closed", () => {
+      windowRemotes.delete(id)
+
       if (!registry.closed(id)) return
+      setStoredWindowRemote(id, undefined)
       runFork(
         Effect.gen(function* () {
           yield* Effect.try(() => storage.state.clear(windowDataFile(id)))
@@ -247,7 +259,51 @@ export const mainWindows = Effect.fn("Window.make")(function* () {
     opened.forEach((listener) => listener(win))
   }
 
-  return { create, restore }
+  const openSshWindow = (input: { serverId: string; hostLabel: string }) => {
+    for (const [id, remote] of windowRemotes.entries()) {
+      if (remote.kind === "ssh" && remote.serverId === input.serverId) {
+        const existing = registry.get(id)
+
+        if (existing && !existing.isDestroyed()) {
+          focusWindow(existing, app)
+
+          return existing
+        }
+      }
+    }
+
+    const remote: WindowRemote = {
+      kind: "ssh",
+      serverId: input.serverId,
+      serverKey: `ssh:${input.serverId}`,
+      hostLabel: input.hostLabel,
+    }
+    const win = create(randomUUID(), undefined, { remote })
+    focusWindow(win, app)
+
+    return win
+  }
+
+  const focusLocalWindow = () => {
+    for (const win of getMainWindows()) {
+      const hasRemote = [...windowRemotes.entries()].some(
+        ([id, remote]) => remote.kind === "ssh" && registry.get(id) === win,
+      )
+
+      if (!hasRemote) {
+        focusWindow(win, app)
+
+        return win
+      }
+    }
+
+    const win = create(randomUUID())
+    focusWindow(win, app)
+
+    return win
+  }
+
+  return { create, restore, openSshWindow, focusLocalWindow }
 })
 
 

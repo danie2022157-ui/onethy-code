@@ -3,7 +3,7 @@ export * as ApplicationLifecycle from "./index"
 import { app, BrowserWindow } from "electron"
 import type { Event } from "electron"
 import { Context, Effect, Layer } from "effect"
-import { DeepLinksOpened } from "../../shared/ipc-rpc/events"
+import { DeepLinksOpened, SshHostRequested } from "../../shared/ipc-rpc/events"
 import { emitIpcEvent } from "../ipc-events"
 import { DesktopLogging, scoped } from "../native/logging"
 import { DesktopStorage } from "../storage"
@@ -18,11 +18,35 @@ export interface Interface {
   readonly relaunch: () => void
   readonly prepareToRestart: Effect.Effect<void>
   readonly consumeInitialDeepLinks: () => string[]
+  readonly consumeInitialSshHosts: () => string[]
+  readonly openSshWindow: (input: { serverId: string; hostLabel: string }) => BrowserWindow
+  readonly focusLocalWindow: () => BrowserWindow
   readonly createWindow: () => BrowserWindow
   readonly restoreWindows: () => BrowserWindow[]
 }
 
 export class Service extends Context.Service<Service, Interface>()("opencode/desktop/ApplicationLifecycle") {}
+
+function extractSshDestinations(argv: readonly string[]) {
+  const destinations: string[] = []
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] ?? ""
+
+    if (arg.startsWith("--ssh-host=")) {
+      const value = arg.slice("--ssh-host=".length).trim()
+
+      if (value) destinations.push(value)
+    } else if (arg === "--ssh-host" && argv[i + 1]) {
+      const value = (argv[i + 1] ?? "").trim()
+
+      if (value) destinations.push(value)
+      i++
+    }
+  }
+
+  return destinations
+}
 
 const runtime = Layer.effect(
   Service,
@@ -33,6 +57,7 @@ const runtime = Layer.effect(
     const createWindow = windows.create
     const restoreWindows = windows.restore
     const pendingDeepLinks: string[] = []
+    const pendingSshHosts: string[] = extractSshDestinations(process.argv)
     let shutdownReady = false
     let quitRequested = false
 
@@ -87,13 +112,22 @@ const runtime = Layer.effect(
 
     const secondInstance = (_event: Event, argv: string[]) => {
       const urls = argv.filter((arg) => arg.startsWith("opencode://"))
+      const sshHosts = extractSshDestinations(argv)
 
       if (urls.length) {
         runFork(Effect.logInfo("deep link received via second-instance", { urls }))
         focusWindow(emitDeepLinks(urls) ?? null)
       }
 
-      if (!urls.length) focusWindow(getLastFocusedWindow())
+      if (sshHosts.length) {
+        pendingSshHosts.push(...sshHosts)
+        const win = getLastFocusedWindow()
+
+        if (win) emitIpcEvent(win.webContents, new SshHostRequested({ destinations: sshHosts }))
+        focusWindow(win)
+      }
+
+      if (!urls.length && !sshHosts.length) focusWindow(getLastFocusedWindow())
     }
 
     const openUrl = (event: Event, url: string) => {
@@ -180,6 +214,9 @@ const runtime = Layer.effect(
       relaunch,
       prepareToRestart,
       consumeInitialDeepLinks: () => pendingDeepLinks.splice(0),
+      consumeInitialSshHosts: () => pendingSshHosts.splice(0),
+      openSshWindow: windows.openSshWindow,
+      focusLocalWindow: windows.focusLocalWindow,
       createWindow,
       restoreWindows: () => {
         if (!windowsWired) {

@@ -123,14 +123,72 @@ export function parseTarget(input: string) {
     args.push(flag, value)
   }
 
-  const host = tokens[0]
+  const rawTarget = tokens[0]
 
-  if (tokens.length !== 1 || !host || !/^[a-zA-Z0-9_@.:[\]%-]+$/.test(host) || host.startsWith("-"))
-    throw new SshFailure("input")
+  if (tokens.length !== 1 || !rawTarget) throw new SshFailure("input")
+  const normalized = normalizeDestination(rawTarget)
+  const host = normalized.host
+
+  if (normalized.port) args.push("-p", normalized.port)
+
+  if (!host || !/^[a-zA-Z0-9_@.:[\]%-]+$/.test(host) || host.startsWith("-")) throw new SshFailure("input")
 
   if (host.includes("@") && host.slice(0, host.lastIndexOf("@")).includes(":")) throw new SshFailure("input")
 
   return { host, args }
+}
+
+function normalizeDestination(raw: string): { host: string; port?: string } {
+  if (/^ssh:\/\//i.test(raw)) {
+    const parsed = URL.parse(raw)
+
+    if (!parsed || parsed.protocol !== "ssh:" || !parsed.hostname || parsed.pathname !== "/" && parsed.pathname !== "") {
+      throw new SshFailure("input")
+    }
+
+    if (parsed.password || parsed.search || parsed.hash) throw new SshFailure("input")
+    const user = parsed.username ? decodeURIComponent(parsed.username) : ""
+
+    if (user.includes(":")) throw new SshFailure("input")
+    const hostPart = user ? `${user}@${parsed.hostname}` : parsed.hostname
+
+    if (parsed.port) {
+      const num = Number(parsed.port)
+
+      if (!Number.isInteger(num) || num < 1 || num > 65535) throw new SshFailure("input")
+
+      return { host: hostPart, port: parsed.port }
+    }
+
+    return { host: hostPart }
+  }
+
+  // Match [user@]host:port or [user@][ipv6]:port without colliding on bare IPv6 addresses like user@[::1].
+  const bracketed = /^(?:([^@/:]+)@)?(\[[0-9a-fA-F:]+\]):(\d+)$/.exec(raw)
+
+  if (bracketed) {
+    const port = bracketed[3] ?? ""
+    const num = Number(port)
+
+    if (!Number.isInteger(num) || num < 1 || num > 65535) throw new SshFailure("input")
+    const prefix = bracketed[1] ? `${bracketed[1]}@` : ""
+
+    return { host: `${prefix}${bracketed[2]}`, port }
+  }
+
+  const hostPort = /^(?:([^@/:]+)@)?([^@:\[\]]+):(\d+)$/.exec(raw)
+
+  if (hostPort) {
+    const port = hostPort[3] ?? ""
+    const num = Number(port)
+
+    if (!Number.isInteger(num) || num < 1 || num > 65535) throw new SshFailure("input")
+    const prefix = hostPort[1] ? `${hostPort[1]}@` : ""
+
+    return { host: `${prefix}${hostPort[2]}`, port }
+  }
+
+  return { host: raw }
 }
 
 export const sshExecutable = () => (process.platform === "win32" ? "ssh.exe" : "ssh")
@@ -144,6 +202,10 @@ export function sshArgs(target: ReturnType<typeof parseTarget>) {
     "ServerAliveInterval=15",
     "-o",
     "ServerAliveCountMax=3",
+    "-o",
+    "ForwardAgent=no",
+    "-o",
+    "ForwardX11=no",
     "-o",
     "RemoteCommand=none",
     "-o",

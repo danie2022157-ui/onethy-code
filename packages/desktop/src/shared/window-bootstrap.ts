@@ -1,10 +1,19 @@
 // What the main process already knows when it creates a window, handed to the renderer through the
 // preload's argv so the shell can mount before the IPC port exists. Undefined means "ask over IPC".
+export type WindowRemote = {
+  kind: "ssh"
+  serverId: string
+  serverKey: string
+  hostLabel: string
+}
+
 export type WindowBootstrap = {
   id: string
   firstLaunchPending?: boolean
   /** The app runs packaged (`app.isPackaged`), as plugins' `App.packaged` reports in both processes. */
   packaged?: boolean
+  /** Present when this window is dedicated to a remote SSH host. */
+  remote?: WindowRemote
 }
 
 const prefix = "--opencode-window="

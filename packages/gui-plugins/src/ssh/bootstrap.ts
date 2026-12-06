@@ -17,13 +17,21 @@ done
 `
 
 export const discoverScript = `set -eu
-${RemoteCli.discoverScript({ fromPath: true, cache: { directory: ".opencode/desktop-ssh", prefix: "0.0.0-beta-" } })}
+${RemoteCli.discoverScript({ fromPath: true, cache: { directory: ".onethy-server", prefix: "" } })}
 if [ -z "$cli" ]; then exit 0; fi
 ${registrationScript}`
+
+export const stopServiceScript = `set -eu
+${RemoteCli.discoverScript({ fromPath: true, cache: { directory: ".onethy-server", prefix: "" } })}
+if [ -n "$cli" ]; then "$cli" service stop >/dev/null 2>&1 || true; fi
+`
 
 export function startScript(version: string, replace = false) {
   return `set -eu
 cli="${binaryPath(version)}"
+if [ ! -x "$cli" ]; then
+  ${RemoteCli.discoverScript({ fromPath: true, cache: { directory: ".onethy-server", prefix: "" } })}
+fi
 "$cli" service ${replace ? "restart" : "start"}
 ${registrationScript}`
 }
@@ -57,7 +65,7 @@ export function parseRegistration(output: string) {
 }
 
 export function binaryPath(version: string) {
-  return `$HOME/.opencode/desktop-ssh/${RemoteCli.requireVersion(version)}/opencode`
+  return `$HOME/.onethy-server/${RemoteCli.requireVersion(version)}/opencode`
 }
 
 function connectionAddress(address: string, password: string) {
@@ -103,14 +111,12 @@ export const bootstrap = Effect.fn("Ssh.bootstrap")(function* (input: {
   if (registered && !input.replace) return yield* Effect.fail(new SshFailure("version", registered.version))
   const destination = yield* Effect.try({ try: () => binaryPath(input.version), catch: SshFailure.from })
   const existing = yield* run(RemoteCli.versionScript(`"${destination}"`))
-  const staged = RemoteCli.parseVersion(existing) === input.version
+  const existingOnPath = existing ? existing : yield* run(`${RemoteCli.discoverScript({ fromPath: true })}\nif [ -n "$cli" ]; then "$cli" --version 2>/dev/null || true; fi`)
+  const parsedExisting = RemoteCli.parseVersion(existingOnPath)
+  const staged = parsedExisting === input.version || (Boolean(input.development) && parsedExisting !== null)
 
-  // Source worktree versions are unpublished. Use the installer's beta channel
-  // while retaining support for explicitly staged, matching development builds.
-  const version =
-    input.development && !staged ? yield* RemoteCli.latestBeta().pipe(Effect.mapError(SshFailure.from)) : input.version
-
-  const setup = { version, directory: `.opencode/desktop-ssh/${version}` }
+  const version = parsedExisting && input.development ? parsedExisting : input.version
+  const setup = { version, directory: `.onethy-server/${version}` }
 
   if (!staged) {
     const output = yield* run(RemoteCli.probeScript).pipe(Effect.mapError(() => new SshFailure("platform")))
@@ -121,19 +127,25 @@ export const bootstrap = Effect.fn("Ssh.bootstrap")(function* (input: {
       ?.split("=")[1]
 
     const url = yield* Effect.try({ try: () => RemoteCli.archiveUrl(target ?? "", version), catch: SshFailure.from })
+    const latestUrl = yield* Effect.try({
+      try: () => RemoteCli.archiveUrl(target ?? "", version, { latest: true }),
+      catch: SshFailure.from,
+    })
     yield* input.stage("downloading")
     yield* run(RemoteCli.installScript({ ...setup, source: { type: "download", url } })).pipe(
       Effect.catch(
         Effect.fnUntraced(function* (error) {
           yield* input.stage("uploading")
           const http = yield* HttpClient.HttpClient
-          const response = yield* http.get(url).pipe(Effect.mapError(SshFailure.from))
+          const primary = yield* http.get(url).pipe(Effect.mapError(SshFailure.from))
+          const response =
+            primary.status === 404 ? yield* http.get(latestUrl).pipe(Effect.mapError(SshFailure.from)) : primary
 
           if (response.status < 200 || response.status >= 300)
             return yield* Effect.fail(
               new SshFailure(
                 response.status === 404 ? "unpublished" : "install",
-                JSON.stringify({ version, target, url, status: response.status }),
+                JSON.stringify({ version, target, url: response.status === 404 ? latestUrl : url, status: response.status }),
               ),
             )
           const archive = new Uint8Array(yield* response.arrayBuffer.pipe(Effect.mapError(SshFailure.from)))

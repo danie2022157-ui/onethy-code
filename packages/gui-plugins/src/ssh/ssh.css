@@ -11,8 +11,9 @@
 
 /* The same rules as the app's server dialog in settings.css, which may not be loaded when the palette opens this one. */
 [data-component="dialog-v2"].settings-server-dialog [data-slot="dialog-container"] {
-  width: 480px;
+  width: 540px;
   max-width: calc(100vw - 32px);
+  max-height: min(680px, calc(100vh - 32px));
   height: auto;
   border-radius: 8px;
   align-items: stretch;
@@ -50,6 +51,30 @@
 .settings-server-dialog-error {
   font-size: 11px;
   font-weight: 440;
-  line-height: 1;
+  line-height: 1.35;
   color: var(--v2-state-fg-danger);
+}
+
+.ssh-host-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: 6px;
+  padding: 6px 8px;
+  transition: background-color 120ms ease;
+}
+
+.ssh-host-row:hover {
+  background-color: var(--v2-overlay-simple-overlay-hover);
+}
+
+.ssh-host-row-actions {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.ssh-host-row:hover .ssh-host-row-actions,
+.ssh-host-row:focus-within .ssh-host-row-actions {
+  opacity: 1;
 }

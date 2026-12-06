@@ -1,9 +1,46 @@
 import { Schema } from "effect"
 import { Ipc } from "@opencode/plugin/gui"
 
-export const SshConfig = Schema.Struct({ id: Schema.String, target: Schema.String, name: Schema.String })
+export const SshConfig = Schema.Struct({
+  id: Schema.String,
+  target: Schema.String,
+  name: Schema.String,
+  configFile: Schema.optional(Schema.String),
+})
 
 export type SshConfig = typeof SshConfig.Type
+
+export const SshConfigHost = Schema.Struct({
+  alias: Schema.String,
+  hostName: Schema.optional(Schema.String),
+  user: Schema.optional(Schema.String),
+  port: Schema.optional(Schema.Number),
+  identityFile: Schema.optional(Schema.String),
+  proxyJump: Schema.optional(Schema.String),
+  configFile: Schema.String,
+})
+
+export type SshConfigHost = typeof SshConfigHost.Type
+
+export const SshConfigHostInput = Schema.Struct({
+  configFile: Schema.optional(Schema.String),
+  alias: Schema.String,
+  hostName: Schema.String,
+  user: Schema.optional(Schema.String),
+  port: Schema.optional(Schema.Number),
+  identityFile: Schema.optional(Schema.String),
+  proxyJump: Schema.optional(Schema.String),
+})
+
+export const SshConfigList = Schema.Struct({
+  configFile: Schema.String,
+  defaultConfigFile: Schema.String,
+  hosts: Schema.Array(SshConfigHost),
+  exists: Schema.Boolean,
+  error: Schema.optional(Schema.String),
+})
+
+export type SshConfigList = typeof SshConfigList.Type
 
 export const SshHttp = Schema.Struct({ url: Schema.String, password: Schema.String })
 
@@ -55,7 +92,11 @@ export const SshItem = Schema.Struct({
 export type SshItem = typeof SshItem.Type
 
 /** `revision` grows with every push, so a caller can wait for the state that follows its request. */
-export const SshState = Schema.Struct({ servers: Schema.Array(SshItem), revision: Schema.Number })
+export const SshState = Schema.Struct({
+  servers: Schema.Array(SshItem),
+  revision: Schema.Number,
+  hiddenHosts: Schema.optional(Schema.Array(Schema.String)),
+})
 
 export type SshState = typeof SshState.Type
 
@@ -63,6 +104,7 @@ export const SshStart = Schema.Struct({
   id: Schema.String,
   target: Schema.String,
   name: Schema.String,
+  configFile: Schema.optional(Schema.String),
   replace: Schema.optional(Schema.Boolean),
   background: Schema.optional(Schema.Boolean),
 })
@@ -82,5 +124,13 @@ export const Ssh = Ipc.define({
     respond: { input: Schema.Struct({ id: Schema.String, prompt: Schema.String, value: Schema.String }) },
     cancel: { input: Id },
     forget: { input: Id },
+    stopRemote: { input: Id },
+    listConfig: { input: Schema.Struct({ configFile: Schema.optional(Schema.String) }), output: SshConfigList },
+    saveConfigHost: {
+      input: SshConfigHostInput,
+      output: Schema.Struct({ ok: Schema.Boolean, configFile: Schema.optional(Schema.String), error: Schema.optional(Schema.String) }),
+    },
+    chooseConfigFile: { input: Schema.Struct({}), output: Schema.NullOr(Schema.String) },
+    setHiddenHosts: { input: Schema.Struct({ keys: Schema.Array(Schema.String) }), output: Schema.Array(Schema.String) },
   },
 })

@@ -1,11 +1,13 @@
 import { FileSystem } from "@opencode/core/filesystem"
 import { FileWatch } from "@opencode/core/filesystem/file-watch"
 import { Location } from "@opencode/core/location"
-import { RelativePath } from "@opencode/core/schema"
-import { FileNotFoundError, ServiceUnavailableError } from "@opencode/protocol/errors"
+import { AbsolutePath, RelativePath } from "@opencode/core/schema"
+import { FileNotFoundError, InvalidRequestError, ServiceUnavailableError } from "@opencode/protocol/errors"
 import { Effect, Option, Stream } from "effect"
 import { type HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
+import { mkdir } from "node:fs/promises"
+import os from "os"
 import path from "path"
 import { Api } from "../api"
 import { response } from "../location"
@@ -91,8 +93,53 @@ export const FileSystemHandler = HttpApiBuilder.group(Api, "server.fs", (handler
           })
         }),
       )
+      .handle("fs.mkdir", (ctx) =>
+        response(
+          Effect.gen(function* () {
+            const raw = ctx.payload.path.trim()
+            if (!raw) {
+              return yield* Effect.fail(new InvalidRequestError({ message: "Directory path is required", kind: "invalid" }))
+            }
+            const location = yield* Location.Service
+            const expanded = expandHome(raw)
+            const resolved = path.isAbsolute(expanded) ? path.resolve(expanded) : path.resolve(location.directory, expanded)
+            yield* Effect.tryPromise({
+              try: () => mkdir(resolved, { recursive: true }),
+              catch: (error) =>
+                new ServiceUnavailableError({
+                  service: "filesystem",
+                  message: error instanceof Error ? error.message : String(error),
+                }),
+            })
+            if (ctx.payload.initGit) {
+              yield* Effect.tryPromise({
+                try: async () => {
+                  const proc = Bun.spawn(["git", "init"], { cwd: resolved, stdout: "ignore", stderr: "pipe" })
+                  const code = await proc.exited
+                  if (code !== 0) {
+                    const err = await new Response(proc.stderr).text()
+                    throw new Error(err.trim() || `git init exited with code ${code}`)
+                  }
+                },
+                catch: (error) =>
+                  new ServiceUnavailableError({
+                    service: "git",
+                    message: error instanceof Error ? error.message : String(error),
+                  }),
+              })
+            }
+            return { path: AbsolutePath.make(resolved) }
+          }),
+        ),
+      )
   }),
 )
+
+function expandHome(input: string) {
+  if (input === "~") return os.homedir()
+  if (input.startsWith("~/") || input.startsWith("~\\")) return path.join(os.homedir(), input.slice(2))
+  return input
+}
 
 function decodeRequestPath(url: string) {
   const raw = new URL(url, "http://localhost").pathname.slice(13)

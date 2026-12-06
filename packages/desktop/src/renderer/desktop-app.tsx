@@ -18,7 +18,7 @@ import {
 import { Button } from "@opencode/ui/button"
 import { useTheme } from "@opencode/ui/theme/context"
 import type { BaseRouterProps } from "@solidjs/router"
-import { createEffect, createMemo, createResource, ErrorBoundary, For, lazy, Show, Suspense } from "solid-js"
+import { createEffect, createMemo, createResource, ErrorBoundary, For, lazy, onCleanup, onMount, Show, Suspense } from "solid-js"
 import { createStore } from "solid-js/store"
 import type { ElectronAPI } from "./api-types"
 import { DesktopFirstLaunchOnboarding } from "./onboarding"
@@ -93,9 +93,35 @@ export function DesktopApp(props: { api: ElectronAPI; version: string }) {
 
   function ReadyApp() {
     const pluginServers = usePluginServers()
-    const ready = createMemo(() => !firstLaunch.loading && !sidecar.loading && !locale.loading && pluginServers.ready())
+    const remote = bootstrap.remote
+    const ready = createMemo(() =>
+      remote?.kind === "ssh"
+        ? !firstLaunch.loading && !locale.loading && pluginServers.ready()
+        : !firstLaunch.loading && !sidecar.loading && !locale.loading && pluginServers.ready(),
+    )
 
     const servers = createMemo(() => {
+      if (remote?.kind === "ssh") {
+        const match = pluginServers.list().find((item) => ServerConnection.key(item) === remote.serverKey)
+
+        if (match) return [match]
+
+        const placeholder: ServerConnection.Plugin = {
+          type: "plugin",
+          key: remote.serverKey,
+          plugin: "ssh",
+          displayName: remote.hostLabel,
+          label: "SSH",
+          http: { url: "http://127.0.0.1:0" },
+          state: "stopped",
+          connecting: true,
+          authenticationRequired: false,
+          managed: true,
+        }
+
+        return [placeholder]
+      }
+
       const data = initializationData(sidecar)
       const list: ServerConnection.Any[] = []
 
@@ -108,7 +134,7 @@ export function DesktopApp(props: { api: ElectronAPI; version: string }) {
         })
       }
 
-      list.push(...pluginServers.list())
+      list.push(...pluginServers.list().filter((item) => item.plugin !== "ssh"))
 
       return list
     })
@@ -161,6 +187,7 @@ export function DesktopApp(props: { api: ElectronAPI; version: string }) {
   return (
     <PlatformProvider value={platform}>
       <AppBaseProviders
+        title={bootstrap.remote?.kind === "ssh" ? `OnethyCode (SSH: ${bootstrap.remote.hostLabel})` : undefined}
         locale={locale.latest}
         onNativeTranslations={(bundle) => void props.api.setNativeTranslations(bundle).catch(() => undefined)}
         onThemeApplied={(mode, scheme) => {
@@ -238,6 +265,31 @@ function DesktopEffects(props: { api: ElectronAPI }) {
     const background = getComputedStyle(document.documentElement).getPropertyValue("--background-base").trim()
 
     if (background) void props.api.setBackgroundColor(background)
+  })
+
+  onMount(() => {
+    const onOpenSshWindow = (event: Event) => {
+      const detail = (event as CustomEvent<{ serverId?: string; hostLabel?: string }>).detail
+
+      if (!detail?.serverId) return
+      event.preventDefault()
+      void props.api.openSshWindow({ serverId: detail.serverId, hostLabel: detail.hostLabel || detail.serverId })
+    }
+
+    const requestDestinations = (destinations: string[]) => {
+      for (const destination of destinations) {
+        window.dispatchEvent(new CustomEvent("onethy:ssh-open-destination", { detail: { destination } }))
+      }
+    }
+
+    window.addEventListener("onethy:ssh-open-window", onOpenSshWindow)
+    const offSshRequested = props.api.onSshHostRequested(requestDestinations)
+    void props.api.consumeInitialSshHosts().then(requestDestinations).catch(() => undefined)
+
+    onCleanup(() => {
+      window.removeEventListener("onethy:ssh-open-window", onOpenSshWindow)
+      offSshRequested()
+    })
   })
 
   return null

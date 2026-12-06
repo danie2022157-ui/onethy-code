@@ -39,6 +39,7 @@
     "build:installer": "bun run script/build-installer.ts",
     "build:installer:fast": "bun run script/build-installer.ts -- --channel=prod --fast",
     "build:installer:compact": "bun run script/build-installer.ts -- --channel=prod --compact",
+    "build:ssh-server": "bun run script/build-ssh-server.ts",
     "upgrade-opentui": "bun run script/upgrade-opentui.ts",
     "postinstall": "bun run --cwd packages/core fix-node-pty && bun script/onethy-customizations-bootstrap.mjs",
     "prepare": "husky",

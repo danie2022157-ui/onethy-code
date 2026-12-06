@@ -419,7 +419,7 @@ export function ProjectManagerDialog(props: {
                           </Button>
                         </Show>
 
-                        <Show when={platform.platform === "desktop" && Boolean(platform.revealPath || platform.openPath)}>
+                        <Show when={platform.platform === "desktop" && !platform.windowRemote && Boolean(platform.revealPath || platform.openPath)}>
                           <Tooltip placement="top" value={tr("Reveal folder", "Abrir pasta no Explorador")}>
                             <Button
                               size="small"

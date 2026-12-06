@@ -781,7 +781,7 @@ function ProviderConnection(props: {
     const authorization = controller.authorization()
 
     if (!authorization) return
-    const userCode = new URL(authorization.url).searchParams.get("user_code")
+    const userCode = URL.parse(authorization.url)?.searchParams.get("user_code")
 
     if (userCode) return userCode
     const instructions = authorization.instructions

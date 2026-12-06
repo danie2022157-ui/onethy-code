@@ -79,4 +79,8 @@ export type ElectronAPI = {
   setForceFocus(enabled: boolean): Promise<void>
   recordFatalRendererError(error: FatalRendererError): Promise<void>
   setNativeTranslations(bundle: DesktopNativeBundle): Promise<void>
+  openSshWindow(input: { serverId: string; hostLabel: string }): Promise<void>
+  focusLocalWindow(): Promise<void>
+  consumeInitialSshHosts(): Promise<string[]>
+  onSshHostRequested(cb: (destinations: string[]) => void): () => void
 }

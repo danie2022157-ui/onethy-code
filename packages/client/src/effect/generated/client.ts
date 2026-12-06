@@ -209,6 +209,8 @@ import type {
   ExperimentalFileWatchOutput,
   ExperimentalFileUnwatchInput,
   ExperimentalFileUnwatchOutput,
+  ExperimentalFileMkdirInput,
+  ExperimentalFileMkdirOutput,
   CommandListInput,
   CommandListOutput,
   SkillListInput,
@@ -329,6 +331,8 @@ import type {
   ExperimentalGitRemoteAddOutput,
   ExperimentalGitRemoteRemoveInput,
   ExperimentalGitRemoteRemoveOutput,
+  ExperimentalGitCloneInput,
+  ExperimentalGitCloneOutput,
   VcsInitInput,
   VcsInitOutput,
   VcsGetInput,
@@ -1453,9 +1457,18 @@ const EndpointExperimentalFileUnwatch = (raw: RawClient["server.fs"]) => (input:
     ),
   )
 
+const EndpointExperimentalFileMkdir = (raw: RawClient["server.fs"]) => (input: ExperimentalFileMkdirInput) =>
+  preserveEffect<ExperimentalFileMkdirOutput>()(
+    raw["fs.mkdir"]({
+      query: { location: input["location"] },
+      payload: { path: input["path"], initGit: input["initGit"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
 const adaptGroupExperimentalFile = (raw: RawClient["server.fs"]) => ({
   watch: EndpointExperimentalFileWatch(raw),
   unwatch: EndpointExperimentalFileUnwatch(raw),
+  mkdir: EndpointExperimentalFileMkdir(raw),
 })
 
 const EndpointCommandList = (raw: RawClient["server.command"]) => (input?: CommandListInput) =>
@@ -2011,6 +2024,14 @@ const EndpointExperimentalGitRemoteRemove =
       ),
     )
 
+const EndpointExperimentalGitClone = (raw: RawClient["server.git"]) => (input: ExperimentalGitCloneInput) =>
+  preserveEffect<ExperimentalGitCloneOutput>()(
+    raw["git.clone"]({
+      query: { location: input["location"] },
+      payload: { url: input["url"], parentDir: input["parentDir"], name: input["name"] },
+    }).pipe(Effect.mapError(mapClientError)),
+  )
+
 const adaptGroupExperimentalGit = (raw: RawClient["server.git"]) => ({
   summary: EndpointExperimentalGitSummary(raw),
   diff: EndpointExperimentalGitDiff(raw),
@@ -2042,6 +2063,7 @@ const adaptGroupExperimentalGit = (raw: RawClient["server.git"]) => ({
     drop: EndpointExperimentalGitStashDrop(raw),
   },
   remote: { add: EndpointExperimentalGitRemoteAdd(raw), remove: EndpointExperimentalGitRemoteRemove(raw) },
+  clone: EndpointExperimentalGitClone(raw),
 })
 
 const EndpointVcsInit = (raw: RawClient["server.vcs"]) => (input?: VcsInitInput) =>
@@ -2298,6 +2320,8 @@ const adaptClient = (raw: RawClient) => {
       watch: client.experimental.file.watch,
       /** @deprecated Use `client.experimental.file.unwatch`. Removed in the next minor. */
       unwatch: client.experimental.file.unwatch,
+      /** @deprecated Use `client.experimental.file.mkdir`. Removed in the next minor. */
+      mkdir: client.experimental.file.mkdir,
     },
     /** @deprecated Use `client.experimental.git`. Removed in the next minor. */
     git: {
@@ -2363,6 +2387,8 @@ const adaptClient = (raw: RawClient) => {
         /** @deprecated Use `client.experimental.git.remote.remove`. Removed in the next minor. */
         remove: client.experimental.git.remote.remove,
       },
+      /** @deprecated Use `client.experimental.git.clone`. Removed in the next minor. */
+      clone: client.experimental.git.clone,
     },
     /** @deprecated Use `client.experimental.migration`. Removed in the next minor. */
     migration: {

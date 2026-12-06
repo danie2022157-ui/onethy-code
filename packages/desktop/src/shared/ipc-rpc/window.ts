@@ -49,6 +49,16 @@ export const WindowSetTrafficLightsPosition = Rpc.make("WindowSetTrafficLightsPo
   payload: { x: Schema.Number, y: Schema.Number },
 })
 
+export const WindowOpenSshWindow = Rpc.make("WindowOpenSshWindow", {
+  payload: { serverId: Schema.String, hostLabel: Schema.String },
+})
+
+export const WindowFocusLocalWindow = Rpc.make("WindowFocusLocalWindow")
+
+export const WindowConsumeInitialSshHosts = Rpc.make("WindowConsumeInitialSshHosts", {
+  success: Schema.Array(Schema.String),
+})
+
 export const WindowRpcs = RpcGroup.make(
   WindowRequestMicrophone,
   WindowSetVoiceCallActive,
@@ -65,4 +75,7 @@ export const WindowRpcs = RpcGroup.make(
   WindowSetPinchZoomEnabled,
   WindowSetTitlebar,
   WindowSetTrafficLightsPosition,
+  WindowOpenSshWindow,
+  WindowFocusLocalWindow,
+  WindowConsumeInitialSshHosts,
 )

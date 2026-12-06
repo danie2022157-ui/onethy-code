@@ -31,6 +31,7 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
 
   const ssh = createSshController({
     items: () => state()?.servers ?? [],
+    hiddenHosts: () => state()?.hiddenHosts ?? [],
     api: client,
     // Resolves once main publishes the revision; disabling the plugin resolves it early.
     refresh: (revision) =>
@@ -69,22 +70,72 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
       dialog.open(() => render(module))
     })
 
-  const add = (openProject: boolean) =>
+  const openTargetWindow = (id: string) => {
+    const item = ssh.item(id)
+
+    if (!item) return
+    const event = new CustomEvent("onethy:ssh-open-window", {
+      detail: { serverId: id, hostLabel: sshName(item.config) },
+      cancelable: true,
+    })
+    const handledByDesktop = !window.dispatchEvent(event)
+
+    if (!handledByDesktop) {
+      layout.project(`ssh:${id}`, ctx.t("project", { host: sshName(item.config) }))
+    }
+  }
+
+  const add = (openProject: boolean, initialConfig?: SshConfig, connect = false) =>
     show((module) => (
       <module.DialogSsh
         ssh={ssh}
-        onOpenProject={
-          openProject
-            ? (id) => {
-                const item = ssh.item(id)
-
-                if (!item) return
-                layout.project(`ssh:${id}`, ctx.t("project", { host: sshName(item.config) }))
-              }
-            : undefined
-        }
+        config={initialConfig}
+        connect={connect}
+        onOpenProject={openProject ? openTargetWindow : undefined}
       />
     ))
+
+  const onStopRemote = (event: Event) => {
+    const detail = (event as CustomEvent<{ serverId?: string }>).detail
+
+    if (detail?.serverId) void ssh.stopRemote(detail.serverId)
+  }
+
+  const onReconnect = (event: Event) => {
+    const detail = (event as CustomEvent<{ serverId?: string }>).detail
+    const item = detail?.serverId ? ssh.item(detail.serverId) : undefined
+
+    if (item) ssh.connect(item.config)
+  }
+
+  const onOpenDestination = (event: Event) => {
+    const detail = (event as CustomEvent<{ destination?: string }>).detail
+    const target = detail?.destination?.trim()
+
+    if (!target) return
+    const existing = (state()?.servers ?? []).find((entry) => entry.config.target === target)
+
+    if (existing?.stage === "ready") {
+      openTargetWindow(existing.config.id)
+
+      return
+    }
+
+    add(
+      true,
+      existing?.config ?? { id: crypto.randomUUID(), target, name: "" },
+      true,
+    )
+  }
+
+  window.addEventListener("onethy:ssh-stop-server", onStopRemote)
+  window.addEventListener("onethy:ssh-reconnect-server", onReconnect)
+  window.addEventListener("onethy:ssh-open-destination", onOpenDestination)
+  onCleanup(() => {
+    window.removeEventListener("onethy:ssh-stop-server", onStopRemote)
+    window.removeEventListener("onethy:ssh-reconnect-server", onReconnect)
+    window.removeEventListener("onethy:ssh-open-destination", onOpenDestination)
+  })
 
   const entry = (item: SshItem): ServerEntry => {
     const id = item.config.id

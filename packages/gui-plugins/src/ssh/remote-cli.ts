@@ -24,8 +24,13 @@ export function requireVersion(version: string) {
 }
 
 export function discoverScript(options: { fromPath?: boolean; cache?: { directory: string; prefix: string } } = {}) {
-  return `cli=${options.fromPath ? "$(command -v opencode || true)" : '""'}
+  return `cli=${options.fromPath ? "$(command -v opencode || command -v onethy || true)" : '""'}
 if [ -z "$cli" ] && [ -x "$HOME/.opencode/bin/opencode" ]; then cli="$HOME/.opencode/bin/opencode"; fi
+if [ -z "$cli" ]; then
+  for binary in "$HOME/.onethy-server"/*/opencode "$HOME/.opencode/desktop-ssh"/*/opencode; do
+    if [ -x "$binary" ]; then cli="$binary"; fi
+  done
+fi
 ${
   options.cache
     ? `if [ -z "$cli" ]; then
@@ -51,8 +56,11 @@ export function parseVersion(output: string) {
     ?.trim()
 
   if (!line) return null
+  const semverMatch = /[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?/.exec(line)
+
+  if (semverMatch?.[0]) return semverMatch[0]
   const marker = line.lastIndexOf(" v")
-  const version = marker === -1 ? line : line.slice(marker + 2)
+  const version = marker === -1 ? (line.split(/\s+/)[0] ?? "") : line.slice(marker + 2)
 
   if (!version) throw new Error("V2 CLI did not provide a version")
 
@@ -72,11 +80,18 @@ fi
 printf 'OPENCODE_REMOTE_TARGET=%s\\n' "$target"
 `
 
-export function archiveUrl(target: string, version: string) {
+export function archiveUrl(target: string, version: string, options?: { latest?: boolean }) {
   if (!/^(linux|darwin)-(x64-baseline|arm64)(-musl)?$/.test(target))
     throw new Failure({ code: "platform", detail: target })
 
-  return `https://registry.npmjs.org/@opencode/cli-${target}/-/cli-${target}-${requireVersion(version)}.tgz`
+  const base = (process.env.OPENCODE_SSH_ARCHIVE_BASE_URL || "https://github.com/danie2022157-ui/onethy-code/releases").replace(
+    /\/+$/,
+    "",
+  )
+
+  if (options?.latest) return `${base}/latest/download/onethy-server-${target}.tar.gz`
+
+  return `${base}/download/v${requireVersion(version)}/onethy-server-${target}.tar.gz`
 }
 
 type Source = { type: "download"; url: string } | { type: "archive" } | { type: "installer"; binary?: string }
@@ -94,14 +109,19 @@ ${verifyScript('"$HOME/.opencode/bin/opencode"', version)}
 
   return `set -eu
 umask 077
-destination="$HOME"/${quote(`${input.directory ?? ".opencode/bin"}/opencode`)}
+destination="$HOME"/${quote(`${input.directory ?? ".onethy-server"}/opencode`)}
 mkdir -p "$(dirname "$destination")"
 stage=$(mktemp -d "$(dirname "$destination")/.install-XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 ${stageBinary(input.source)}
-chmod 755 "$stage/package/bin/opencode"
-${verifyScript('"$stage/package/bin/opencode"', version)}
-mv "$stage/package/bin/opencode" "$destination"
+extracted=""
+for candidate in "$stage/package/bin/opencode" "$stage/bin/opencode" "$stage/opencode"; do
+  if [ -f "$candidate" ]; then extracted="$candidate"; break; fi
+done
+if [ -z "$extracted" ]; then exit 1; fi
+chmod 755 "$extracted"
+${verifyScript('"$extracted"', version)}
+mv "$extracted" "$destination"
 `
 }
 
@@ -118,7 +138,8 @@ tar -xzf "$stage/archive.tgz" -C "$stage"`
 }
 
 function verifyScript(command: string, version: string) {
-  return `test "$(${command} --version | awk '{print $NF}' | sed 's/^v//')" = ${quote(version)}`
+  return `actual=$(${command} --version 2>/dev/null | head -n1 | sed -n 's/^[^0-9]*\\([0-9][0-9]*\\.[0-9][0-9]*\\.[0-9][a-zA-Z0-9.-]*\\).*/\\1/p')
+test "$actual" = ${quote(version)}`
 }
 
 const Beta = Schema.Struct({ version: Schema.String.check(Schema.isPattern(/^0\.0\.0-beta-\d+(?:\.\d+)?$/)) })

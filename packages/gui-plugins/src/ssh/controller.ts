@@ -19,7 +19,7 @@ import { HttpClient } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import type { SshConfig, SshHttp, SshItem, SshStart, SshState } from "./contract"
 import { createAskpass } from "./askpass"
-import { bootstrap } from "./bootstrap"
+import { bootstrap, stopServiceScript } from "./bootstrap"
 import { parseTarget, quote, runSsh, sshArgs, sshExecutable, tunnelArgs, SshFailure } from "./command"
 
 type Connection = {
@@ -91,6 +91,10 @@ export const createSshController = Effect.fn("Ssh.controller")(function* (input:
 
   const connect = Effect.fn("Ssh.connect")(function* (config: SshConfig, connection: Connection, replace = false) {
     const target = yield* Effect.try({ try: () => parseTarget(config.target), catch: SshFailure.from })
+
+    if (config.configFile?.trim() && !target.args.includes("-F")) {
+      target.args.unshift("-F", config.configFile.trim())
+    }
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "oc-ssh-" })
     const control = path.join(directory, "s")
 
@@ -227,7 +231,12 @@ export const createSshController = Effect.fn("Ssh.controller")(function* (input:
     // A second window must not replace an interactive attempt while its owner
     // is connecting or answering a challenge.
     if (previous?.owner !== undefined && previous.owner !== owner && items.get(id)?.stage !== "ready") return
-    const config = { id, target: request.target.trim(), name: request.name.trim() }
+    const config: SshConfig = {
+      id,
+      target: request.target.trim(),
+      name: request.name.trim(),
+      ...(request.configFile?.trim() ? { configFile: request.configFile.trim() } : {}),
+    }
 
     const connection: Connection = {
       owner,
@@ -307,6 +316,30 @@ export const createSshController = Effect.fn("Ssh.controller")(function* (input:
     if (attempt) yield* Fiber.interrupt(attempt.fiber)
   })
 
+  const stopRemote = Effect.fn("Ssh.stopRemote")(function* (id: string) {
+    const config = configs.get(id) ?? items.get(id)?.config
+
+    if (config) {
+      const target = yield* Effect.try({ try: () => parseTarget(config.target), catch: SshFailure.from }).pipe(
+        Effect.option,
+      )
+
+      if (target._tag === "Some") {
+        if (config.configFile?.trim() && !target.value.args.includes("-F")) {
+          target.value.args.unshift("-F", config.configFile.trim())
+        }
+
+        yield* run({
+          args: [...sshArgs(target.value), "-o", "BatchMode=yes", target.value.host, "sh -l -s"],
+          stdin: stopServiceScript,
+          timeout: 15_000,
+        }).pipe(Effect.ignore)
+      }
+    }
+
+    yield* disconnect(id)
+  })
+
   const cancel = Effect.fn("Ssh.cancel")(function* (id: string, owner: number) {
     const attempt = attempts.get(id)
 
@@ -369,6 +402,7 @@ export const createSshController = Effect.fn("Ssh.controller")(function* (input:
       if (attempt?.owner === owner && attempt.respond) yield* attempt.respond(prompt, value)
     }),
     disconnect,
+    stopRemote,
     cancel,
     forget: Effect.fn("Ssh.forget")(function* (id: string) {
       yield* disconnect(id)

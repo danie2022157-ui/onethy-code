@@ -25,6 +25,13 @@ type PlatformName = "web" | "desktop"
 
 type DesktopOS = "macos" | "windows" | "linux"
 
+export type DesktopWindowRemote = {
+  kind: "ssh"
+  serverId: string
+  serverKey: string
+  hostLabel: string
+}
+
 export type FatalRendererErrorLog = {
   error: string
   url: string
@@ -139,6 +146,15 @@ type PlatformBase = {
 
   /** GUI plugin bridge to the main-process plugin host (desktop only). */
   plugins?: Bridge
+
+  /** Present when this desktop window is dedicated to a remote SSH host. */
+  windowRemote?: DesktopWindowRemote
+
+  /** Open or focus a dedicated desktop window for an SSH host. */
+  openSshWindow?(input: { serverId: string; hostLabel: string }): Promise<void>
+
+  /** Focus or open the local computer desktop window from an SSH window. */
+  switchToLocalWindow?(): Promise<void>
 }
 
 export type Platform = PlatformBase &

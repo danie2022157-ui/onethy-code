@@ -16,9 +16,14 @@ test("ignores stopped services and registrations that do not match the healthy e
 
 test("rejects unsafe versions and platforms in remote installation paths", () => {
   expect(() => binaryPath('2.0.0"; whoami')).toThrow()
-  expect(RemoteCli.archiveUrl("linux-x64-baseline-musl", "2.0.0-beta.1")).toBe(
-    "https://registry.npmjs.org/@opencode/cli-linux-x64-baseline-musl/-/cli-linux-x64-baseline-musl-2.0.0-beta.1.tgz",
+  expect(RemoteCli.archiveUrl("linux-x64-baseline-musl", "2.2.4")).toBe(
+    "https://github.com/danie2022157-ui/onethy-code/releases/download/v2.2.4/onethy-server-linux-x64-baseline-musl.tar.gz",
   )
+  expect(RemoteCli.archiveUrl("linux-x64-baseline", "2.2.4", { latest: true })).toBe(
+    "https://github.com/danie2022157-ui/onethy-code/releases/latest/download/onethy-server-linux-x64-baseline.tar.gz",
+  )
+  expect(RemoteCli.parseVersion("2.2.4 (OnethyCode a57cf04)\n")).toBe("2.2.4")
+  expect(RemoteCli.parseVersion("opencode v2.0.0\n")).toBe("2.0.0")
   expect(() => RemoteCli.installScript({ version: '2.0.0"; whoami', source: { type: "installer" } })).toThrow()
   expect(() => RemoteCli.archiveUrl("linux-x64;whoami", "2.0.0")).toThrow()
 })

@@ -12,9 +12,12 @@ import { Loader } from "@opencode/ui/loader"
 import { Tooltip } from "@opencode/ui/tooltip"
 import { useOnethyI18n } from "@/runtime/i18n/onethy"
 import { usePlatform } from "@/runtime/platform/platform"
+import { usePluginServers } from "@/runtime/plugin/servers"
+import { useGlobal } from "@/runtime/server/runtime"
 import { ServerConnection, useServers } from "@/runtime/server/registry"
 import type { Project } from "@/runtime/server/types"
 import { useSettingsSurface } from "@/settings/surface"
+import { useCommand } from "@/shell/commands/command"
 import { useLayout } from "@/shell/state/layout"
 import { useTabs } from "@/shell/tabs/tabs"
 import { sessionTitle } from "@/session/title"
@@ -22,6 +25,7 @@ import { sessionTreeIDs } from "@/session/requests/session-request-tree"
 import { notifySessionTabsRemoved } from "@/shell/titlebar/session-events"
 import { showToast } from "@/shell/notifications/toast"
 import { pathKey } from "@/workspaces/path-key"
+import { useDirectoryPicker } from "@/workspaces/selection/picker"
 import { useWorkbench } from "@/workbench/state"
 import {
   AgentsIcon,
@@ -81,13 +85,42 @@ export function AgentsSidebar() {
   const location = useLocation()
   const dialog = useDialog()
   const platform = usePlatform()
+  const pluginServers = usePluginServers()
+  const global = useGlobal()
   const settingsSurface = useSettingsSurface()
+  const command = useCommand()
   const workbench = useWorkbench()
   const agentsWindow = useAgentsWindow()
   const servers = useServers()
   const layout = useLayout()
   const tabs = useTabs()
+  const pickDirectory = useDirectoryPicker()
   const { tr, relativeTime } = useOnethyI18n()
+
+  const remoteWindow = () => platform.windowRemote
+  const isSshWindow = () => remoteWindow()?.kind === "ssh"
+  const isLocalServer = createMemo(() => {
+    if (isSshWindow()) return false
+    const conn = workbench.activeServer()
+
+    return conn ? ServerConnection.local(conn) : true
+  })
+  const sshPluginServers = createMemo(() => pluginServers.list().filter((item) => item.plugin === "ssh"))
+  const currentSshStatus = createMemo(() => {
+    const remote = remoteWindow()
+
+    if (!remote) return undefined
+    const conn = workbench.activeServer()
+    const health = conn ? global.servers.health[ServerConnection.key(conn)] : undefined
+    const connecting = conn?.type === "plugin" ? conn.connecting : false
+
+    return {
+      label: remote.hostLabel,
+      serverId: remote.serverId,
+      connected: Boolean(health?.healthy) && !health?.checking,
+      connecting: Boolean(connecting || health?.checking),
+    }
+  })
 
   const [state, setState] = createStore<{
     sessions: readonly SessionInfo[]
@@ -724,13 +757,18 @@ export function AgentsSidebar() {
   }
 
   const openAddProject = async () => {
-    if (platform.platform === "desktop") {
-      const picked = await platform.openDirectoryPickerDialog({
-        title: tr("Add Project Folder", "Adicionar Pasta de Projeto"),
-      })
-      const dir = Array.isArray(picked) ? picked[0] : picked
+    const conn = workbench.activeServer() ?? servers.visible[0] ?? servers.list[0]
 
-      if (dir) await addProjectDirectory(dir)
+    if (conn) {
+      pickDirectory({
+        server: conn,
+        title: tr("Add Project Folder", "Adicionar Pasta de Projeto"),
+        onSelect: (picked) => {
+          const dir = Array.isArray(picked) ? picked[0] : picked
+
+          if (dir) void addProjectDirectory(dir)
+        },
+      })
 
       return
     }
@@ -1378,17 +1416,76 @@ export function AgentsSidebar() {
           </span>
 
           <div class="flex items-center gap-0.5">
-            <Tooltip placement="top" value={tr("Add project folder", "Adicionar pasta de projeto")}>
-              <button
-                type="button"
-                data-slot="agents-titlebar-btn"
-                class="h-6 min-w-6"
-                aria-label={tr("Add project folder", "Adicionar pasta de projeto")}
-                onClick={() => void openAddProject()}
-              >
-                <PlusSmallIcon size={13} />
-              </button>
-            </Tooltip>
+            <Show
+              when={platform.platform === "desktop" && !isSshWindow()}
+              fallback={
+                <Tooltip
+                  placement="top"
+                  value={
+                    isSshWindow()
+                      ? tr("Add remote project folder", "Adicionar pasta de projeto remoto")
+                      : tr("Add project folder", "Adicionar pasta de projeto")
+                  }
+                >
+                  <button
+                    type="button"
+                    data-slot="agents-titlebar-btn"
+                    class="h-6 min-w-6"
+                    aria-label={tr("Add project folder", "Adicionar pasta de projeto")}
+                    onClick={() => void openAddProject()}
+                  >
+                    <PlusSmallIcon size={13} />
+                  </button>
+                </Tooltip>
+              }
+            >
+              <Menu gutter={4} modal={false} placement="bottom-start">
+                <Tooltip placement="top" value={tr("Create new project or open SSH host", "Criar projeto ou abrir Host SSH")}>
+                  <Menu.Trigger
+                    type="button"
+                    data-slot="agents-titlebar-btn"
+                    class="h-6 min-w-6"
+                    aria-label={tr("Add project folder", "Adicionar pasta de projeto")}
+                  >
+                    <PlusSmallIcon size={13} />
+                  </Menu.Trigger>
+                </Tooltip>
+                <Menu.Portal>
+                  <Menu.Content style={{ "min-width": "210px" }}>
+                    <Menu.Item onSelect={() => void openAddProject()}>
+                      <span>{tr("Open local folder…", "Abrir pasta local…")}</span>
+                    </Menu.Item>
+                    <Menu.Item onSelect={() => void command.trigger("ssh.add")}>
+                      <span>{tr("Open SSH Host…", "Abrir Host SSH…")}</span>
+                    </Menu.Item>
+                    <Show when={sshPluginServers().length > 0}>
+                      <Menu.Separator />
+                      <Menu.Group>
+                        <Menu.GroupLabel>{tr("SSH Hosts", "Hosts SSH")}</Menu.GroupLabel>
+                        <For each={sshPluginServers()}>
+                          {(sshServer) => (
+                            <Menu.Item
+                              onSelect={() => {
+                                const serverId = sshServer.key.slice(4)
+                                void platform.openSshWindow?.({
+                                  serverId,
+                                  hostLabel: sshServer.displayName || serverId,
+                                })
+                              }}
+                            >
+                              <span class="flex w-full items-center justify-between gap-2">
+                                <span class="truncate">{sshServer.displayName || sshServer.key.slice(4)}</span>
+                                <span class="text-[10.5px] font-mono text-v2-text-text-faint">SSH</span>
+                              </span>
+                            </Menu.Item>
+                          )}
+                        </For>
+                      </Menu.Group>
+                    </Show>
+                  </Menu.Content>
+                </Menu.Portal>
+              </Menu>
+            </Show>
 
             <Tooltip
               placement="top"
@@ -1795,7 +1892,13 @@ export function AgentsSidebar() {
                                 <Menu.Item onSelect={() => void openProjectInAux(group(), "terminal")}>
                                   <span>{tr("Open terminal", "Abrir terminal")}</span>
                                 </Menu.Item>
-                                <Show when={platform.platform === "desktop" && Boolean(platform.revealPath || platform.openPath)}>
+                                <Show
+                                  when={
+                                    platform.platform === "desktop" &&
+                                    isLocalServer() &&
+                                    Boolean(platform.revealPath || platform.openPath)
+                                  }
+                                >
                                   <Menu.Item onSelect={() => void revealProjectFolder(group())}>
                                     <span>{tr("Reveal in File Manager", "Mostrar no Explorador")}</span>
                                   </Menu.Item>
@@ -1953,6 +2056,114 @@ export function AgentsSidebar() {
             </span>
           </button>
         </div>
+
+        {/* Bottom-left Remote / SSH Host Indicator */}
+        <Show when={platform.platform === "desktop"}>
+          <div class="shrink-0 border-t border-v2-border-border-muted px-2 py-1.5">
+            <Show
+              when={currentSshStatus()}
+              fallback={
+                <Menu gutter={4} modal={false} placement="top-start">
+                  <Menu.Trigger
+                    type="button"
+                    data-slot="agents-sidebar-row"
+                    class="h-[28px] w-full min-h-0 py-0 text-[12px] text-v2-text-text-muted hover:text-v2-text-text-base"
+                  >
+                    <span class="size-2 shrink-0 rounded-full bg-v2-text-text-faint" />
+                    <span class="min-w-0 flex-1 truncate text-start">{tr("SSH Host…", "Host SSH…")}</span>
+                    <Show when={sshPluginServers().length > 0}>
+                      <span class="shrink-0 font-mono text-[10.5px] text-v2-text-text-faint">
+                        {sshPluginServers().length}
+                      </span>
+                    </Show>
+                  </Menu.Trigger>
+                  <Menu.Portal>
+                    <Menu.Content style={{ "min-width": "210px" }}>
+                      <Menu.Item onSelect={() => void command.trigger("ssh.add")}>
+                        <span>{tr("Open SSH Host…", "Abrir Host SSH…")}</span>
+                      </Menu.Item>
+                      <Show when={sshPluginServers().length > 0}>
+                        <Menu.Separator />
+                        <For each={sshPluginServers()}>
+                          {(sshServer) => (
+                            <Menu.Item
+                              onSelect={() => {
+                                const serverId = sshServer.key.slice(4)
+                                void platform.openSshWindow?.({
+                                  serverId,
+                                  hostLabel: sshServer.displayName || serverId,
+                                })
+                              }}
+                            >
+                              <span class="truncate">SSH: {sshServer.displayName || sshServer.key.slice(4)}</span>
+                            </Menu.Item>
+                          )}
+                        </For>
+                      </Show>
+                    </Menu.Content>
+                  </Menu.Portal>
+                </Menu>
+              }
+            >
+              {(sshStatus) => (
+                <Menu gutter={4} modal={false} placement="top-start">
+                  <Menu.Trigger
+                    type="button"
+                    data-slot="agents-sidebar-row"
+                    data-active="true"
+                    class="h-[28px] w-full min-h-0 py-0 text-[12px] font-medium text-v2-text-text-base"
+                  >
+                    <span
+                      class="size-2 shrink-0 rounded-full"
+                      classList={{
+                        "bg-emerald-500": sshStatus().connected,
+                        "bg-amber-400 animate-pulse": !sshStatus().connected && sshStatus().connecting,
+                        "bg-red-500": !sshStatus().connected && !sshStatus().connecting,
+                      }}
+                    />
+                    <span class="min-w-0 flex-1 truncate text-start">SSH: {sshStatus().label}</span>
+                    <ChevronIcon size={11} direction="down" />
+                  </Menu.Trigger>
+                  <Menu.Portal>
+                    <Menu.Content style={{ "min-width": "220px" }}>
+                      <Menu.Item onSelect={() => void platform.switchToLocalWindow?.()}>
+                        <span>{tr("Switch to This Computer", "Voltar para Este Computador")}</span>
+                      </Menu.Item>
+                      <Menu.Item onSelect={() => void command.trigger("ssh.add")}>
+                        <span>{tr("Open SSH Host…", "Abrir outro Host SSH…")}</span>
+                      </Menu.Item>
+                      <Menu.Item
+                        onSelect={() => {
+                          window.dispatchEvent(
+                            new CustomEvent("onethy:ssh-reconnect-server", {
+                              detail: { serverId: sshStatus().serverId },
+                            }),
+                          )
+                          global.servers.retry()
+                        }}
+                      >
+                        <span>{tr("Reconnect", "Reconectar")}</span>
+                      </Menu.Item>
+                      <Menu.Separator />
+                      <Menu.Item
+                        class="text-v2-state-fg-danger"
+                        onSelect={() => {
+                          window.dispatchEvent(
+                            new CustomEvent("onethy:ssh-stop-server", {
+                              detail: { serverId: sshStatus().serverId },
+                            }),
+                          )
+                        }}
+                      >
+                        <span>{tr("Stop SSH Server…", "Parar Servidor SSH…")}</span>
+                      </Menu.Item>
+                    </Menu.Content>
+                  </Menu.Portal>
+                </Menu>
+              )}
+            </Show>
+          </div>
+        </Show>
 
         <ResizeHandle
           class="-end-1"

@@ -367,5 +367,36 @@ export function useWorkbenchCommands() {
       slash: "librarian",
       onSelect: () => switchAgent("librarian", "Librarian", "Librarian"),
     },
+    ...(platform.platform === "desktop"
+      ? [
+          {
+            id: "workbench.ssh.open",
+            title: tr("Connect to SSH Host…", "Conectar a Host SSH…"),
+            category: "SSH",
+            onSelect: () => void command.trigger("ssh.add"),
+          },
+          ...(platform.windowRemote?.kind === "ssh"
+            ? [
+                {
+                  id: "workbench.ssh.switchLocal",
+                  title: tr("Switch to This Computer", "Voltar para Este Computador"),
+                  category: "SSH",
+                  onSelect: () => void platform.switchToLocalWindow?.(),
+                },
+                {
+                  id: "workbench.ssh.stopServer",
+                  title: tr("Stop SSH Server…", "Parar Servidor SSH…"),
+                  category: "SSH",
+                  onSelect: () => {
+                    const serverId = platform.windowRemote?.serverId
+
+                    if (!serverId) return
+                    window.dispatchEvent(new CustomEvent("onethy:ssh-stop-server", { detail: { serverId } }))
+                  },
+                },
+              ]
+            : []),
+        ]
+      : []),
   ])
 }

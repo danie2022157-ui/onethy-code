@@ -483,11 +483,14 @@ export function createProviderConnectionController(options: {
       })
       .then((response) => {
         if (isConsole() && platform.platform === "desktop") {
-          const url = new URL(response.data.url)
-          url.searchParams.set("client_id", "opencode-desktop")
-          // Lets the Console return link focus the window that started the sign-in.
-          url.searchParams.set("return_window", platform.windowID)
-          response.data.url = url.href
+          const url = URL.parse(response.data.url)
+
+          if (url) {
+            url.searchParams.set("client_id", "opencode-desktop")
+            // Lets the Console return link focus the window that started the sign-in.
+            url.searchParams.set("return_window", platform.windowID)
+            response.data.url = url.href
+          }
         }
 
         return { ok: true as const, authorization: response.data }

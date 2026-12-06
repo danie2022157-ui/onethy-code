@@ -16,12 +16,16 @@ export type DesktopWindowState = {
 
 export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWindowState): Platform {
   const os = desktopOS()
+  const bootstrap = api.getWindowBootstrap()
 
   return {
     platform: "desktop",
     os,
     version: windowState.version,
     windowID: windowState.id,
+    windowRemote: bootstrap.remote,
+    openSshWindow: (input) => api.openSshWindow(input),
+    switchToLocalWindow: () => api.focusLocalWindow(),
     ...createDesktopFiles(api, os),
     ...createDesktopStorage(api),
     exportDebugLogs: () => api.exportDebugLogs(),

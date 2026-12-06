@@ -109,6 +109,16 @@ const RemoteRemovePayload = Schema.Struct({
   name: Schema.String,
 })
 
+const ClonePayload = Schema.Struct({
+  url: Schema.String,
+  parentDir: Schema.String,
+  name: Schema.optional(Schema.String),
+})
+
+const CloneResult = Schema.Struct({
+  directory: Schema.String,
+})
+
 export const GitGroup = HttpApiGroup.make("server.git")
   .add(
     HttpApiEndpoint.get("git.summary", `${root}/summary`, {
@@ -351,6 +361,16 @@ export const GitGroup = HttpApiGroup.make("server.git")
     })
       .annotateMerge(locationQueryOpenApi)
       .annotateMerge(annotateGit("remote.remove", "Remove remote", "Remove a configured Git remote.")),
+  )
+  .add(
+    HttpApiEndpoint.post("git.clone", `${root}/clone`, {
+      query: LocationQuery,
+      payload: ClonePayload,
+      success: Location.response(CloneResult),
+      error: gitErrors,
+    })
+      .annotateMerge(locationQueryOpenApi)
+      .annotateMerge(annotateGit("clone", "Clone Git repository", "Clone a Git repository into a target parent directory.")),
   )
   .annotateMerge(
     OpenApi.annotations({

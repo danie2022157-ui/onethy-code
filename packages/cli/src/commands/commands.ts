@@ -66,6 +66,10 @@ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME
       Flag.optional,
     ),
     prompt: Flag.String("prompt").pipe(Flag.withDescription("Prompt a ser executado"), Flag.optional),
+    ssh: Flag.String("ssh").pipe(
+      Flag.withDescription("Conectar a um Host SSH remoto ([user@]host[:port] ou alias do ~/.ssh/config)"),
+      Flag.optional,
+    ),
   },
   commands: [
     Spec.make("upgrade", {

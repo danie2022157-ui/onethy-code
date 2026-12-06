@@ -3,7 +3,7 @@ import { Location } from "@opencode/schema/location"
 import { PositiveInt } from "@opencode/schema/schema"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
-import { FileNotFoundError, ServiceUnavailableError } from "../errors.js"
+import { FileNotFoundError, InvalidRequestError, ServiceUnavailableError } from "../errors.js"
 import { LocationQuery, locationQueryOpenApi } from "./location.js"
 
 const ListQuery = Schema.Struct({
@@ -23,6 +23,13 @@ const WriteQuery = Schema.Struct({
 
 const WatchPayload = Schema.Struct({
   path: Schema.String.annotate({ description: "A file path relative to the requested location." }),
+})
+
+const MkdirPayload = Schema.Struct({
+  path: Schema.String.annotate({
+    description: "An absolute path or a path relative to the requested location to create.",
+  }),
+  initGit: Schema.optional(Schema.Boolean),
 })
 
 const FindQuery = Schema.Struct({
@@ -125,6 +132,23 @@ export const FileSystemGroup = HttpApiGroup.make("server.fs")
           summary: "Unwatch file",
           description:
             "Stop watching one file relative to the requested location. Experimental: may change without compatibility guarantees.",
+        }),
+      ),
+  )
+  .add(
+    HttpApiEndpoint.post("fs.mkdir", "/api/experimental/fs/mkdir", {
+      query: LocationQuery,
+      payload: MkdirPayload,
+      success: Location.response(FileSystem.Write),
+      error: [InvalidRequestError, ServiceUnavailableError],
+    })
+      .annotateMerge(locationQueryOpenApi)
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "experimental.fs.mkdir",
+          summary: "Create directory",
+          description:
+            "Create a directory (and missing parents) at an absolute or location-relative path, optionally initializing Git. Experimental: may change without compatibility guarantees.",
         }),
       ),
   )

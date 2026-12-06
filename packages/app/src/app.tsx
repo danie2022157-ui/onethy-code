@@ -50,6 +50,7 @@ function BodyTypography() {
 
 export function AppBaseProviders(
   props: ParentProps<{
+    title?: string
     locale?: Locale
     onNativeTranslations?: Parameters<typeof LanguageProvider>[0]["onNativeTranslations"]
     onThemeApplied?: (mode: "light" | "dark", scheme: "system" | "light" | "dark") => void
@@ -57,7 +58,7 @@ export function AppBaseProviders(
 ) {
   return (
     <MetaProvider>
-      <Title>OnethyCode</Title>
+      <Title>{props.title ?? "OnethyCode"}</Title>
       <Font />
       <ThemeProvider
         onThemeApplied={(_, mode, scheme) => {

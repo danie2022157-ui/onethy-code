@@ -50,7 +50,14 @@ describe("SSH connection commands", () => {
     })
     expect(parseTarget("devbox")).toEqual({ host: "devbox", args: [] })
     expect(parseTarget("ssh user@[::1]").host).toBe("user@[::1]")
+    expect(parseTarget("ubuntu@23.106.45.2:2222")).toEqual({ host: "ubuntu@23.106.45.2", args: ["-p", "2222"] })
+    expect(parseTarget("ssh://alice%40org@example.com:2200")).toEqual({
+      host: "alice@org@example.com",
+      args: ["-p", "2200"],
+    })
+    expect(parseTarget("user@[::1]:2222")).toEqual({ host: "user@[::1]", args: ["-p", "2222"] })
     expect(sshArgs(parseTarget("devbox"))).toContain("PermitLocalCommand=no")
+    expect(sshArgs(parseTarget("devbox"))).toContain("ForwardAgent=no")
   })
   test("rejects remote commands, shell syntax, and transport overrides", () => {
     for (const input of [

@@ -2041,6 +2041,9 @@ export interface FileApi<E = never> {
 
   /** @deprecated Use `client.experimental.file.unwatch`. Removed in the next minor. */
   readonly unwatch: ExperimentalFileUnwatchOperation<E>
+
+  /** @deprecated Use `client.experimental.file.mkdir`. Removed in the next minor. */
+  readonly mkdir: ExperimentalFileMkdirOperation<E>
 }
 
 export type ExperimentalFileWatchInput = {
@@ -2061,9 +2064,20 @@ export type ExperimentalFileUnwatchOperation<E = never> = (
   input: ExperimentalFileUnwatchInput,
 ) => Effect.Effect<ExperimentalFileUnwatchOutput, E>
 
+export type ExperimentalFileMkdirInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly path: string
+  readonly initGit?: boolean | undefined
+}
+export type ExperimentalFileMkdirOutput = { readonly location: Location.PublicRef; readonly data: FileSystem.Write }
+export type ExperimentalFileMkdirOperation<E = never> = (
+  input: ExperimentalFileMkdirInput,
+) => Effect.Effect<ExperimentalFileMkdirOutput, E>
+
 export interface ExperimentalFileApi<E = never> {
   readonly watch: ExperimentalFileWatchOperation<E>
   readonly unwatch: ExperimentalFileUnwatchOperation<E>
+  readonly mkdir: ExperimentalFileMkdirOperation<E>
 }
 
 export type CommandListInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
@@ -2861,6 +2875,20 @@ export type ExperimentalGitRemoteRemoveOperation<E = never> = (
   input: ExperimentalGitRemoteRemoveInput,
 ) => Effect.Effect<ExperimentalGitRemoteRemoveOutput, E>
 
+export type ExperimentalGitCloneInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly url: string
+  readonly parentDir: string
+  readonly name?: string | undefined
+}
+export type ExperimentalGitCloneOutput = {
+  readonly location: Location.PublicRef
+  readonly data: { readonly directory: string }
+}
+export type ExperimentalGitCloneOperation<E = never> = (
+  input: ExperimentalGitCloneInput,
+) => Effect.Effect<ExperimentalGitCloneOutput, E>
+
 export interface ExperimentalGitApi<E = never> {
   readonly summary: ExperimentalGitSummaryOperation<E>
   readonly diff: ExperimentalGitDiffOperation<E>
@@ -2895,6 +2923,7 @@ export interface ExperimentalGitApi<E = never> {
     readonly add: ExperimentalGitRemoteAddOperation<E>
     readonly remove: ExperimentalGitRemoteRemoveOperation<E>
   }
+  readonly clone: ExperimentalGitCloneOperation<E>
 }
 
 export type VcsInitInput = {
@@ -3273,6 +3302,15 @@ export type FileUnwatchOutput = ExperimentalFileUnwatchOutput
 /** @deprecated Use `ExperimentalFileUnwatchOperation`. Removed in the next minor. */
 export type FileUnwatchOperation<E = never> = ExperimentalFileUnwatchOperation<E>
 
+/** @deprecated Use `ExperimentalFileMkdirInput`. Removed in the next minor. */
+export type FileMkdirInput = ExperimentalFileMkdirInput
+
+/** @deprecated Use `ExperimentalFileMkdirOutput`. Removed in the next minor. */
+export type FileMkdirOutput = ExperimentalFileMkdirOutput
+
+/** @deprecated Use `ExperimentalFileMkdirOperation`. Removed in the next minor. */
+export type FileMkdirOperation<E = never> = ExperimentalFileMkdirOperation<E>
+
 /** @deprecated Use `ExperimentalGitSummaryInput`. Removed in the next minor. */
 export type GitSummaryInput = ExperimentalGitSummaryInput
 
@@ -3498,6 +3536,15 @@ export type GitRemoteRemoveOutput = ExperimentalGitRemoteRemoveOutput
 /** @deprecated Use `ExperimentalGitRemoteRemoveOperation`. Removed in the next minor. */
 export type GitRemoteRemoveOperation<E = never> = ExperimentalGitRemoteRemoveOperation<E>
 
+/** @deprecated Use `ExperimentalGitCloneInput`. Removed in the next minor. */
+export type GitCloneInput = ExperimentalGitCloneInput
+
+/** @deprecated Use `ExperimentalGitCloneOutput`. Removed in the next minor. */
+export type GitCloneOutput = ExperimentalGitCloneOutput
+
+/** @deprecated Use `ExperimentalGitCloneOperation`. Removed in the next minor. */
+export type GitCloneOperation<E = never> = ExperimentalGitCloneOperation<E>
+
 /** @deprecated Use `ExperimentalMigrationV1StatusOutput`. Removed in the next minor. */
 export type MigrationV1StatusOutput = ExperimentalMigrationV1StatusOutput
 
@@ -3687,6 +3734,9 @@ export interface AppApi<E = never> {
       /** @deprecated Use `client.experimental.git.remote.remove`. Removed in the next minor. */
       readonly remove: ExperimentalGitRemoteRemoveOperation<E>
     }
+
+    /** @deprecated Use `client.experimental.git.clone`. Removed in the next minor. */
+    readonly clone: ExperimentalGitCloneOperation<E>
   }
 
   /** @deprecated Use `client.experimental.migration`. Removed in the next minor. */

@@ -19,6 +19,7 @@ import { applyPath, backPath, forwardPath, type HistoryLocation } from "@/shell/
 import { WindowsAppMenu } from "@/shell/titlebar/windows-menu"
 import { showToast } from "@/shell/notifications/toast"
 import { pathKey } from "@/workspaces/path-key"
+import { useDirectoryPicker } from "@/workspaces/selection/picker"
 import { useWorkbench } from "@/workbench/state"
 import {
   ExplorerIcon,
@@ -60,6 +61,7 @@ export function AgentsTitleBar() {
   const workbench = useWorkbench()
   const agentsWindow = useAgentsWindow()
   const openSettings = useSettingsDialog()
+  const pickDirectory = useDirectoryPicker()
   const { tr } = useOnethyI18n()
 
   const mac = createMemo(() => platform.platform === "desktop" && platform.os === "macos")
@@ -210,19 +212,23 @@ export function AgentsTitleBar() {
   }
 
   const openFolderPicker = async () => {
-    if (platform.platform !== "desktop") {
+    const conn = workbench.activeServer() ?? servers.visible[0] ?? servers.list[0]
+
+    if (!conn) {
       openCommandPalette()
 
       return
     }
 
-    const picked = await platform.openDirectoryPickerDialog({
+    pickDirectory({
+      server: conn,
       title: tr("Open Project Folder", "Abrir Pasta do Projeto"),
-    })
-    const dir = Array.isArray(picked) ? picked[0] : picked
+      onSelect: (picked) => {
+        const dir = Array.isArray(picked) ? picked[0] : picked
 
-    if (!dir) return
-    selectProject(dir)
+        if (dir) selectProject(dir)
+      },
+    })
   }
 
   const revealWorkspace = async () => {
@@ -445,8 +451,8 @@ export function AgentsTitleBar() {
           </Menu.Portal>
         </Menu>
 
-        {/* Reveal / Open Workspace Externally */}
-        <Show when={workspaceDir()}>
+        {/* Reveal / Open Workspace Externally (local only) */}
+        <Show when={workspaceDir() && !platform.windowRemote}>
           <Tooltip placement="bottom" value={tr("Reveal Workspace in File Manager", "Abrir Pasta no Explorador")}>
             <button
               type="button"

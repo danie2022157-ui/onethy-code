@@ -207,6 +207,8 @@ import type {
   ExperimentalFileWatchOutput,
   ExperimentalFileUnwatchInput,
   ExperimentalFileUnwatchOutput,
+  ExperimentalFileMkdirInput,
+  ExperimentalFileMkdirOutput,
   CommandListInput,
   CommandListOutput,
   SkillListInput,
@@ -329,6 +331,8 @@ import type {
   ExperimentalGitRemoteAddOutput,
   ExperimentalGitRemoteRemoveInput,
   ExperimentalGitRemoteRemoveOutput,
+  ExperimentalGitCloneInput,
+  ExperimentalGitCloneOutput,
   VcsInitInput,
   VcsInitOutput,
   VcsGetInput,
@@ -1436,6 +1440,19 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
+        mkdir: (input: ExperimentalFileMkdirInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalFileMkdirOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/fs/mkdir`,
+              query: { location: input["location"] },
+              body: { path: input["path"], initGit: input["initGit"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
       },
       persistentPty: {
         read: (input: ExperimentalPersistentPtyReadInput, requestOptions?: RequestOptions) =>
@@ -1990,6 +2007,19 @@ export function make(options: ClientOptions) {
               requestOptions,
             ),
         },
+        clone: (input: ExperimentalGitCloneInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalGitCloneOutput>(
+            {
+              method: "POST",
+              path: `/api/experimental/git/clone`,
+              query: { location: input["location"] },
+              body: { url: input["url"], parentDir: input["parentDir"], name: input["name"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
       },
       migration: {
         v1: {
@@ -3062,6 +3092,8 @@ export function make(options: ClientOptions) {
       watch: client.experimental.file.watch,
       /** @deprecated Use `client.experimental.file.unwatch`. Removed in the next minor. */
       unwatch: client.experimental.file.unwatch,
+      /** @deprecated Use `client.experimental.file.mkdir`. Removed in the next minor. */
+      mkdir: client.experimental.file.mkdir,
     },
     /** @deprecated Use `client.experimental.git`. Removed in the next minor. */
     git: {
@@ -3127,6 +3159,8 @@ export function make(options: ClientOptions) {
         /** @deprecated Use `client.experimental.git.remote.remove`. Removed in the next minor. */
         remove: client.experimental.git.remote.remove,
       },
+      /** @deprecated Use `client.experimental.git.clone`. Removed in the next minor. */
+      clone: client.experimental.git.clone,
     },
     /** @deprecated Use `client.experimental.migration`. Removed in the next minor. */
     migration: {

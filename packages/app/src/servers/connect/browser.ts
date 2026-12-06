@@ -1,13 +1,13 @@
 import { serverAddress } from "./pairing"
 
 export function isMixedContent(page: string, address: string) {
-  if (new URL(page).protocol !== "https:") return false
+  if (URL.parse(page)?.protocol !== "https:") return false
   const normalized = serverAddress(address)
 
   if (!normalized) return false
-  const url = new URL(normalized)
+  const url = URL.parse(normalized)
 
-  if (url.protocol !== "http:") return false
+  if (!url || url.protocol !== "http:") return false
   // Secure Contexts treats loopback HTTP origins as potentially trustworthy.
   const host = url.hostname.replace(/\.$/, "")
 

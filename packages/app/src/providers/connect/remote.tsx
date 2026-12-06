@@ -5,8 +5,11 @@ import { ServerConnection, serverName } from "@/runtime/server/registry"
 export function authServerName(server: ServerConnection.Any) {
   if (ServerConnection.builtin(server)) return undefined
 
-  if (server.type === "http" && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(server.http.url).hostname))
-    return undefined
+  if (server.type === "http") {
+    const url = URL.parse(server.http.url)
+
+    if (url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return undefined
+  }
 
   return serverName(server)
 }

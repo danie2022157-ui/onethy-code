@@ -17,7 +17,11 @@ export default Runtime.handler(Commands, (input) =>
   Effect.gen(function* () {
     const requestedDirectory = Option.getOrUndefined(input.directory)
     const requestedServer = Option.getOrUndefined(input.server)
-    if (requestedDirectory !== undefined) process.chdir(requestedDirectory)
+    const requestedSsh = Option.getOrUndefined(input.ssh)?.trim()
+    if (requestedSsh !== undefined && (requestedServer !== undefined || input.standalone)) {
+      return yield* Effect.fail(new Error("--ssh cannot be combined with --server or --standalone"))
+    }
+    if (requestedDirectory !== undefined && requestedSsh === undefined) process.chdir(requestedDirectory)
     const tui = import("@opencode/tui")
     let activePreflight: Promise<Handle> | undefined
     const loadPreflight = async (from?: string) => {
@@ -58,24 +62,48 @@ export default Runtime.handler(Commands, (input) =>
       Effect.forever,
       Effect.forkScoped,
     )
-    const server = yield* ServerConnection.resolve({
-      server: requestedServer,
-      standalone: input.standalone,
-      mismatch: "replace",
-      onStart: (reason, previousVersion) => {
-        Queue.offerUnsafe(serviceStarts, { reason, previousVersion })
-        if (reason === "version-mismatch" && preflight.begin(previousVersion)) return
-        process.stderr.write(
-          reason === "version-mismatch"
-            ? "Reiniciando servidor em segundo plano do OnethyCode (incompatibilidade de versão)...\n"
-            : "Iniciando servidor em segundo plano do OnethyCode...\n",
-        )
-      },
-    }).pipe(
-      Effect.tapError(() =>
-        Effect.promise(() => preflight.fail("A atualização do OnethyCode não pôde iniciar o novo serviço em segundo plano")),
-      ),
-    )
+    let sshTunnelClose: (() => void) | undefined
+    const server: ServerConnection.Resolved =
+      requestedSsh !== undefined
+        ? yield* Effect.tryPromise({
+            try: async () => {
+              const { connectSshServer } = await import("../../services/ssh")
+              const connected = await connectSshServer(requestedSsh, OPENCODE_VERSION)
+              sshTunnelClose = connected.close
+              process.env.ONETHY_SSH_HOST = connected.hostLabel
+              return {
+                endpoint: {
+                  url: connected.url,
+                  auth: { type: "basic" as const, username: "opencode", password: connected.password },
+                },
+              } satisfies ServerConnection.Resolved
+            },
+            catch: (cause) => new Error(errorMessage(cause)),
+          })
+        : yield* ServerConnection.resolve({
+            server: requestedServer,
+            standalone: input.standalone,
+            mismatch: "replace",
+            onStart: (reason, previousVersion) => {
+              Queue.offerUnsafe(serviceStarts, { reason, previousVersion })
+              if (reason === "version-mismatch" && preflight.begin(previousVersion)) return
+              process.stderr.write(
+                reason === "version-mismatch"
+                  ? "Reiniciando servidor em segundo plano do OnethyCode (incompatibilidade de versão)...\n"
+                  : "Iniciando servidor em segundo plano do OnethyCode...\n",
+              )
+            },
+          }).pipe(
+            Effect.tapError(() =>
+              Effect.promise(() =>
+                preflight.fail("A atualização do OnethyCode não pôde iniciar o novo serviço em segundo plano"),
+              ),
+            ),
+          )
+    if (sshTunnelClose) {
+      const closeTunnel = sshTunnelClose
+      yield* Effect.addFinalizer(() => Effect.sync(closeTunnel))
+    }
     const session = Option.getOrUndefined(input.session)
     // A missing --session ID becomes the ID of the session the first prompt creates.
     const sessionExists =
@@ -128,7 +156,8 @@ export default Runtime.handler(Commands, (input) =>
     const runPromise = Effect.runPromiseWith(context)
     const service = server.service
     const { run } = yield* Effect.promise(() => tui)
-    yield* Effect.logDebug("tui initializing", { channel: OPENCODE_CHANNEL, local: requestedServer === undefined })
+    const isRemote = requestedServer !== undefined || requestedSsh !== undefined
+    yield* Effect.logDebug("tui initializing", { channel: OPENCODE_CHANNEL, local: !isRemote })
     yield* run({
       app: {
         name: process.env.OPENCODE_CLIENT ?? OPENCODE_ARTIFACT,
@@ -138,8 +167,8 @@ export default Runtime.handler(Commands, (input) =>
       },
       server: {
         endpoint: server.endpoint,
-        // Managed and standalone servers run here; an explicit --server may be on another machine.
-        local: requestedServer === undefined,
+        // Managed and standalone servers run here; an explicit --server or --ssh may be on another machine.
+        local: !isRemote,
         service: service
           ? {
               reconnect: (signal) => runServicePromise(service.reconnect(), { signal }),
@@ -160,7 +189,7 @@ export default Runtime.handler(Commands, (input) =>
         update: (update) => runPromise(config.update(update)),
       },
       updater: {
-        remote: requestedServer !== undefined,
+        remote: isRemote,
         subscribe: (notify) => {
           if (latest) notify(latest)
           resultListeners.add(notify)
@@ -178,7 +207,7 @@ export default Runtime.handler(Commands, (input) =>
       packages: {
         prepare: (spec, install = true) => runPromise(install ? npm.add(spec) : npm.resolve(spec)),
       },
-      environment: requestedServer === undefined ? Env.session() : undefined,
+      environment: !isRemote ? Env.session() : undefined,
       terminalHandoff: () => preflight.finish(),
       log: (level, message, tags) => {
         const effect =
