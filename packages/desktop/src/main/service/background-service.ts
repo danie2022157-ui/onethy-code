@@ -99,7 +99,9 @@ const connect = Effect.fn("BackgroundService.connect")(function* (mode: "initial
     })
 
   const retryVersion =
-    process.env.OMNICODE_ACTIVE === "1" || process.env.ONETHY_ACTIVE === "1" ? undefined : cli.version
+    (process.env.OMNICODE_ACTIVE === "1" || process.env.ONETHY_ACTIVE === "1") && !isolated
+      ? undefined
+      : cli.version
 
   const runEnsure = () =>
     ensure().catch((error) => {

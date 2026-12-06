@@ -30,7 +30,7 @@ import { Icon } from "@opencode/ui/icon"
 import { ToolErrorCard } from "../components/tool-error-card"
 import { DiffChanges } from "@opencode/ui/diff-changes"
 import { Markdown } from "../components/markdown"
-import { createMarkdownImages } from "../components/markdown-image"
+import { createMarkdownImages, localImagePath } from "../components/markdown-image"
 import { createImagePreview } from "../components/image-preview"
 import { useMarkdown } from "../context/markdown"
 import { getDirectory, getFilename } from "@opencode/util/path"
@@ -53,6 +53,7 @@ import type {
 import {
   currentToolError,
   currentToolGroupedRead,
+  currentToolImages,
   currentToolInput,
   currentToolMetadata,
   currentToolOutput,
@@ -61,6 +62,7 @@ import {
   executeToolSubtitle,
   readImagePath,
   type ExecuteToolCall,
+  type ToolImageAttachment,
 } from "../message/current-tool-state"
 import { AssistantReasoningContent, writeClipboard } from "../message/message-content"
 import { stripAnsi } from "./ansi"
@@ -126,6 +128,7 @@ const toolInput = Schema.decodeUnknownSync(
     query: optional(Schema.String),
     agent: optional(Schema.String),
     description: optional(Schema.String),
+    prompt: optional(Schema.String),
     command: optional(Schema.String),
     code: optional(Schema.String),
     oldString: optional(Schema.String),
@@ -306,6 +309,9 @@ function toolTitle(tool: SessionMessageAssistantTool, i18n: UiI18n) {
       return i18n.t("ui.tool.questions")
     case "skill":
       return i18n.t("ui.tool.skill")
+    case "image_generation":
+    case "generate_image":
+      return "Image generation"
     default:
       return tool.name
   }
@@ -730,6 +736,7 @@ export function CurrentContextToolGroup(props: {
                                         input={currentToolInput(tool())}
                                         metadata={currentToolMetadata(tool())}
                                         output={currentToolOutput(tool())}
+                                        images={currentToolImages(tool())}
                                         error={currentToolError(tool())}
                                         status={tool().state.status}
                                         defaultOpen={props.toolDefaultOpen?.(tool()) ?? false}
@@ -1124,6 +1131,7 @@ export interface ToolProps {
   tool: string
   sessionID?: string
   output?: string
+  images?: readonly ToolImageAttachment[]
   status?: string
   hideDetails?: boolean
   defaultOpen?: boolean
@@ -1415,6 +1423,9 @@ export function ToolDisplay(
           </Match>
           <Match when={true}>
             <Dynamic component={render()} {...props} />
+            <Show when={props.status === "completed" && props.tool !== "read" && (props.images?.length ?? 0) > 0}>
+              <ToolResultImages images={props.images!} onContentRendered={props.onContentRendered} />
+            </Show>
           </Match>
         </Switch>
       </div>
@@ -1538,6 +1549,116 @@ ToolRegistry.register({
     )
   },
 })
+
+function ToolResultImages(props: { images: readonly ToolImageAttachment[]; onContentRendered?: () => void }) {
+  const markdown = useMarkdown()
+  const previewImages = createImagePreview()
+  let root!: HTMLDivElement
+
+  createEffect(() => {
+    void props.images
+    if (!root) return
+    previewImages(root)
+    if (!markdown?.readImage) return
+    const images = createMarkdownImages(markdown.readImage)
+    images.update(root)
+    onCleanup(() => images.dispose())
+  })
+
+  onMount(() => props.onContentRendered?.())
+
+  return (
+    <div ref={root} data-component="tool-result-images">
+      <For each={props.images}>
+        {(image) => <ToolResultImageItem image={image} onContentRendered={props.onContentRendered} onReady={() => previewImages(root)} />}
+      </For>
+    </div>
+  )
+}
+
+function ToolResultImageItem(props: {
+  image: ToolImageAttachment
+  onContentRendered?: () => void
+  onReady?: () => void
+}) {
+  const data = useData()
+  const localPath = () => {
+    if (props.image.localPath) return props.image.localPath
+    if (props.image.uri) return localImagePath(props.image.uri)
+    return undefined
+  }
+  const directUri = () => {
+    if (localPath()) return undefined
+    const uri = props.image.uri
+    if (!uri) return undefined
+    if (uri.startsWith("data:") || uri.startsWith("blob:") || /^https?:/i.test(uri)) return uri
+    return data.peekMedia?.(uri, props.image.mime)
+  }
+
+  const [resolvedUri, setResolvedUri] = createSignal<string | undefined>(directUri())
+
+  createEffect(() => {
+    const direct = directUri()
+    if (direct !== undefined) {
+      setResolvedUri(direct)
+      props.onReady?.()
+      return
+    }
+    const uri = props.image.uri
+    if (!uri || localPath() || !data.readMedia) {
+      setResolvedUri(undefined)
+      return
+    }
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    void data
+      .readMedia(uri, props.image.mime, controller.signal)
+      .then((loaded) => {
+        if (controller.signal.aborted) return
+        setResolvedUri(loaded)
+        props.onReady?.()
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResolvedUri(undefined)
+      })
+  })
+
+  const alt = () => props.image.name ?? getFilename(localPath() ?? props.image.uri ?? "image")
+
+  return (
+    <Show
+      when={localPath()}
+      fallback={
+        <Show when={directUri() ?? resolvedUri()}>
+          {(src) => (
+            <img
+              src={src()}
+              alt={alt()}
+              referrerPolicy="no-referrer"
+              onLoad={() => {
+                props.onReady?.()
+                props.onContentRendered?.()
+              }}
+              onError={() => props.onContentRendered?.()}
+            />
+          )}
+        </Show>
+      }
+    >
+      {(path) => (
+        <img
+          data-local-image={path()}
+          alt={alt()}
+          onLoad={() => {
+            props.onReady?.()
+            props.onContentRendered?.()
+          }}
+          onError={() => props.onContentRendered?.()}
+        />
+      )}
+    </Show>
+  )
+}
 
 function ReadImage(props: { path: string; onContentRendered?: () => void }) {
   const markdown = useMarkdown()
@@ -2719,6 +2840,43 @@ ToolRegistry.register({
           </div>
         )}
       </Show>
+    )
+  },
+})
+
+ToolRegistry.register({
+  name: "image_generation",
+  render(props) {
+    if (props.status === "completed" && (props.images?.length ?? 0) > 0) return null
+
+    return (
+      <BasicTool
+        {...props}
+        icon="glasses"
+        trigger={{
+          title: "Image generation",
+        }}
+        hideDetails
+      />
+    )
+  },
+})
+
+ToolRegistry.register({
+  name: "generate_image",
+  render(props) {
+    if (props.status === "completed" && (props.images?.length ?? 0) > 0) return null
+
+    return (
+      <BasicTool
+        {...props}
+        icon="glasses"
+        trigger={{
+          title: "Image generation",
+          subtitle: toolInput(props.input).prompt,
+        }}
+        hideDetails
+      />
     )
   },
 })

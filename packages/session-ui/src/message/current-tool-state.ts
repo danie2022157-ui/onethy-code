@@ -30,6 +30,31 @@ export function currentToolOutput(tool: SessionMessageAssistantTool) {
   return text || undefined
 }
 
+export type ToolImageAttachment = {
+  readonly uri?: string
+  readonly localPath?: string
+  readonly mime: string
+  readonly name?: string
+}
+
+export function currentToolImages(tool: SessionMessageAssistantTool): ToolImageAttachment[] {
+  if (tool.state.status !== "completed") return []
+
+  const contentImages = tool.state.content.flatMap((item): ToolImageAttachment[] =>
+    item.type === "file" && item.mime.startsWith("image/")
+      ? [{ uri: item.uri, mime: item.mime, ...(item.name ? { name: item.name } : {}) }]
+      : [],
+  )
+  if (contentImages.length > 0) return contentImages
+
+  const screenshotPath = currentToolMetadata(tool).screenshotPath
+  if (typeof screenshotPath === "string" && screenshotPath.trim().length > 0) {
+    return [{ localPath: screenshotPath.trim().replaceAll("\\", "/"), mime: "image/png" }]
+  }
+
+  return []
+}
+
 export function currentToolError(tool: SessionMessageAssistantTool) {
   if (tool.state.status !== "error") return undefined
 
@@ -125,6 +150,10 @@ export function currentContentDefaultOpen(
   if (content.name === "shell" || content.name === "execute") return shellExpanded
 
   if (content.name === "patch") return editExpanded
+
+  if (content.name === "read" && content.state.status === "completed" && readImagePath(currentToolInput(content))) {
+    return true
+  }
 
   if (content.name !== "edit" && content.name !== "write") return undefined
 

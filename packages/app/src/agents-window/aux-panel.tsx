@@ -131,6 +131,9 @@ export function AgentsAuxPanel() {
   const auxTerminalVisible = createMemo(
     () => agentsWindow.auxOpen() && agentsWindow.auxActiveTab() === "terminal" && terminalSubTab.tab === "terminal",
   )
+  const auxOutputVisible = createMemo(
+    () => agentsWindow.auxOpen() && agentsWindow.auxActiveTab() === "terminal" && terminalSubTab.tab === "output",
+  )
   const auxLogsVisible = createMemo(
     () => agentsWindow.auxOpen() && agentsWindow.auxActiveTab() === "terminal" && terminalSubTab.tab === "logs",
   )
@@ -614,10 +617,10 @@ export function AgentsAuxPanel() {
                   </div>
                   <Switch>
                     <Match when={terminalSubTab.tab === "output"}>
-                      <OutputTab />
+                      <OutputTab visible={auxOutputVisible()} />
                     </Match>
                     <Match when={terminalSubTab.tab === "problems"}>
-                      <ProblemsTab />
+                      <ProblemsTab onOpenOutput={() => setTerminalSubTab("tab", "output")} />
                     </Match>
                     <Match when={terminalSubTab.tab === "logs"}>
                       <LogsTab visible={auxLogsVisible()} />

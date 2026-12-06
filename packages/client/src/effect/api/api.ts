@@ -2481,6 +2481,38 @@ export type ExperimentalScheduleDeleteOperation<E = never> = (
   input: ExperimentalScheduleDeleteInput,
 ) => Effect.Effect<ExperimentalScheduleDeleteOutput, E>
 
+export type ExperimentalTerminalsListOutput = {
+  readonly ptys: ReadonlyArray<{ readonly location: Location.PublicRef; readonly info: Pty.Info }>
+  readonly persistentPtys: ReadonlyArray<{
+    readonly id: Pty.ID
+    readonly title: string
+    readonly command: string
+    readonly args: ReadonlyArray<string>
+    readonly cwd: string
+    readonly status: "running" | "exited"
+    readonly pid: number
+    readonly exitCode?: number | undefined
+    readonly sessionID: Session.ID
+    readonly foregroundProcess: string | null
+    readonly size: { readonly cols: number; readonly rows: number }
+    readonly output: { readonly head: number; readonly tail: number }
+  }>
+  readonly shells: ReadonlyArray<{ readonly location: Location.PublicRef; readonly info: Shell.Info }>
+}
+export type ExperimentalTerminalsListOperation<E = never> = () => Effect.Effect<ExperimentalTerminalsListOutput, E>
+
+export type ExperimentalTerminalsProfilesOutput = ReadonlyArray<{
+  readonly id: string
+  readonly label: string
+  readonly command: string
+  readonly args: ReadonlyArray<string>
+  readonly isDefault: boolean
+}>
+export type ExperimentalTerminalsProfilesOperation<E = never> = () => Effect.Effect<
+  ExperimentalTerminalsProfilesOutput,
+  E
+>
+
 export interface ExperimentalApi<E = never> {
   readonly persistentPty: {
     readonly read: ExperimentalPersistentPtyReadOperation<E>
@@ -2501,6 +2533,10 @@ export interface ExperimentalApi<E = never> {
     readonly pause: ExperimentalSchedulePauseOperation<E>
     readonly resume: ExperimentalScheduleResumeOperation<E>
     readonly delete: ExperimentalScheduleDeleteOperation<E>
+  }
+  readonly terminals: {
+    readonly list: ExperimentalTerminalsListOperation<E>
+    readonly profiles: ExperimentalTerminalsProfilesOperation<E>
   }
 }
 

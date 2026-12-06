@@ -28,6 +28,14 @@ export type Item = {
   acceptable: boolean
 }
 
+export type Profile = {
+  readonly id: string
+  readonly label: string
+  readonly command: string
+  readonly args: readonly string[]
+  readonly isDefault: boolean
+}
+
 export const Options = Schema.Struct({
   gitbash: Schema.optional(Schema.String),
 })
@@ -48,6 +56,7 @@ export type ResolveInput = {
 export interface Interface extends State.Transformable<Editor> {
   readonly resolve: (input: ResolveInput) => Effect.Effect<string>
   readonly list?: () => Effect.Effect<Item[]>
+  readonly profiles?: () => Effect.Effect<Profile[]>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/ShellSelect") {}
@@ -197,6 +206,85 @@ export async function list(options?: Options, bin?: string): Promise<Item[]> {
   return shells.filter((shell) => executable(shell, options, bin)).map((shell) => info(shell, options, bin))
 }
 
+function sameCommand(a: string, b: string) {
+  if (process.platform === "win32") return FSUtil.windowsPath(a).toLowerCase() === FSUtil.windowsPath(b).toLowerCase()
+  return path.resolve(a) === path.resolve(b)
+}
+
+function unixLabel(id: string) {
+  const known: Record<string, string> = {
+    bash: "Bash",
+    zsh: "Zsh",
+    sh: "POSIX Shell (sh)",
+    fish: "Fish",
+    dash: "Dash",
+    ksh: "Ksh",
+    nu: "Nushell",
+  }
+  return known[id] ?? id
+}
+
+/** Enumerate detected shell profiles available on this host for interactive PTY creation. */
+export async function profiles(options?: Options, bin?: string): Promise<Profile[]> {
+  const preferred = resolve({ priority: "config" }, undefined, options, bin)
+
+  if (process.platform === "win32") {
+    const candidates: Array<{ id: string; label: string; raw?: string | null; args: readonly string[] }> = [
+      { id: "pwsh", label: "PowerShell 7", raw: findExecutable("pwsh", bin), args: [] },
+      { id: "powershell", label: "Windows PowerShell", raw: findExecutable("powershell", bin), args: [] },
+      { id: "git-bash", label: "Git Bash", raw: gitbash(options, bin), args: ["-l"] },
+      { id: "cmd", label: "Command Prompt (CMD)", raw: process.env.COMSPEC || "cmd.exe", args: [] },
+      { id: "wsl", label: "WSL", raw: findExecutable("wsl", bin), args: [] },
+    ]
+
+    const seen = new Set<string>()
+    const resolved: Profile[] = []
+
+    for (const item of candidates) {
+      if (!item.raw) continue
+      const cmd = executable(item.raw, options, bin)
+      if (!cmd) continue
+      const key = FSUtil.windowsPath(cmd).toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      resolved.push({
+        id: item.id,
+        label: item.label,
+        command: cmd,
+        args: item.args,
+        isDefault: Boolean(preferred) && sameCommand(cmd, preferred),
+      })
+    }
+
+    if (resolved.length > 0 && !resolved.some((item) => item.isDefault)) {
+      resolved[0] = { ...resolved[0], isDefault: true }
+    }
+    return resolved
+  }
+
+  const items = await list(options, bin)
+  const seen = new Set<string>()
+  const resolved: Profile[] = []
+
+  for (const item of items) {
+    const id = name(item.path)
+    if (seen.has(id)) continue
+    seen.add(id)
+    resolved.push({
+      id,
+      label: unixLabel(id),
+      command: item.path,
+      args: login(item.path) ? ["-l"] : [],
+      isDefault: Boolean(preferred) && sameCommand(item.path, preferred),
+    })
+  }
+
+  if (resolved.length > 0 && !resolved.some((item) => item.isDefault)) {
+    resolved[0] = { ...resolved[0], isDefault: true }
+  }
+  return resolved
+}
+
 const layer = (options?: Options) =>
   Layer.effect(
     Service,
@@ -216,6 +304,7 @@ const layer = (options?: Options) =>
         reload: state.reload,
         resolve: (input) => Effect.sync(() => resolve(input, state.get().shell, options, global.bin)),
         list: () => Effect.promise(() => list(options, global.bin)),
+        profiles: () => Effect.promise(() => profiles(options, global.bin)),
       })
     }),
   )

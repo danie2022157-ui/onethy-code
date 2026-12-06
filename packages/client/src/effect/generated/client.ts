@@ -261,6 +261,8 @@ import type {
   ExperimentalScheduleResumeOutput,
   ExperimentalScheduleDeleteInput,
   ExperimentalScheduleDeleteOutput,
+  ExperimentalTerminalsListOutput,
+  ExperimentalTerminalsProfilesOutput,
   ShellListInput,
   ShellListOutput,
   ShellCreateInput,
@@ -1724,6 +1726,22 @@ const EndpointExperimentalScheduleDelete =
       raw["schedule.delete"]({ params: { scheduleID: input["scheduleID"] } }).pipe(Effect.mapError(mapClientError)),
     )
 
+const EndpointExperimentalTerminalsList = (raw: RawClient["server.experimental"]) => () =>
+  preserveEffect<ExperimentalTerminalsListOutput>()(
+    raw["terminals.list"]({}).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
+const EndpointExperimentalTerminalsProfiles = (raw: RawClient["server.experimental"]) => () =>
+  preserveEffect<ExperimentalTerminalsProfilesOutput>()(
+    raw["terminals.profiles"]({}).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
 const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
   persistentPty: {
     read: EndpointExperimentalPersistentPtyRead(raw),
@@ -1745,6 +1763,7 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
     resume: EndpointExperimentalScheduleResume(raw),
     delete: EndpointExperimentalScheduleDelete(raw),
   },
+  terminals: { list: EndpointExperimentalTerminalsList(raw), profiles: EndpointExperimentalTerminalsProfiles(raw) },
 })
 
 const EndpointShellList = (raw: RawClient["server.shell"]) => (input?: ShellListInput) =>

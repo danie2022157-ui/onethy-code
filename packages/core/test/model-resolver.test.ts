@@ -1,8 +1,9 @@
 import { describe, expect } from "bun:test"
-import { LLM, LanguageModel, Message } from "@opencode/ai/effect"
+import { ImageModel, ImageResponse, LLM, LanguageModel, Media, Message, ProviderID } from "@opencode/ai/effect"
 import { OpenAIChat } from "@opencode/ai/protocols"
+import type { TransportRuntime } from "@opencode/ai/route"
 import { compileRequest } from "@opencode/ai/testing"
-import { ConfigProvider, Effect, Layer } from "effect"
+import { ConfigProvider, Effect, Layer, Stream } from "effect"
 import { Headers } from "effect/http"
 import { AISDKNative } from "@opencode/core/aisdk-native"
 import { Credential } from "@opencode/core/credential"
@@ -1639,6 +1640,102 @@ describe("ModelResolver", () => {
       expect(ModelResolver.hasPackage(model(Provider.aisdk("@ai-sdk/openai")))).toBe(true)
       expect(ModelResolver.hasPackage(model("@opencode/ai/providers/custom"))).toBe(true)
       expect(ModelResolver.hasPackage(model(undefined))).toBe(false)
+    }),
+  )
+
+  it.effect("adapts catalog ImageModel packages into chat-compatible LanguageModels", () =>
+    Effect.gen(function* () {
+      const seen: Array<{ prompt: string; images: number }> = []
+      const runtimeImage = new ImageModel({
+        id: "api-test-image",
+        provider: "test-provider",
+        route: {
+          kind: "inline",
+          id: "test-images",
+          provider: ProviderID.make("test-provider"),
+          protocol: "test-images",
+          generate: (request) => {
+            seen.push({ prompt: request.prompt, images: request.images?.length ?? 0 })
+            return Effect.succeed(
+              new ImageResponse({
+                images: [Media.base64(Buffer.from("png-bytes").toString("base64"), "image/png")],
+              }),
+            )
+          },
+        },
+      })
+
+      const resolved = yield* ModelResolver.fromCatalogModel(
+        model("@opencode/ai/providers/custom/images", {
+          settings: { baseURL: "https://images.example/v1" },
+        }),
+        undefined,
+        {
+          loadPackage: () => Effect.succeed({ model: () => runtimeImage as unknown as LanguageModel }),
+        },
+      )
+
+      expect(resolved).toBeInstanceOf(LanguageModel)
+      expect(resolved.route.endpoint.baseURL).toBe("https://images.example/v1")
+
+      const reference = Media.base64(Buffer.from("ref").toString("base64"), "image/jpeg")
+      const request = LLM.request({
+        model: resolved,
+        messages: [
+          Message.user([
+            { type: "text", text: "Turn this into a watercolor illustration" },
+            { type: "media", media: reference },
+          ]),
+        ],
+      })
+      const prepared = yield* resolved.route.body.from(request)
+      const transportRuntime: TransportRuntime = {
+        http: { execute: () => Effect.die("unused") },
+      }
+      const events = Array.from(
+        yield* Stream.runCollect(resolved.route.streamPrepared(prepared, request, transportRuntime)),
+      )
+
+      expect(seen).toEqual([{ prompt: "Turn this into a watercolor illustration", images: 1 }])
+      expect(events.map((event) => event.type)).toEqual(["step-start", "media", "step-finish", "finish"])
+    }),
+  )
+
+  it.effect("rejects unresolved variables on ImageModel baseURL before loading", () =>
+    withEnv({ CUSTOM_HOST: undefined }, () =>
+      Effect.gen(function* () {
+        const failure = yield* ModelResolver.fromCatalogModel(
+          model("@opencode/ai/providers/custom/images", {
+            settings: { baseURL: "https://${CUSTOM_HOST}/v1" },
+          }),
+          undefined,
+          { loadPackage: () => Effect.die("Image package loader should not be called") },
+        ).pipe(Effect.flip)
+
+        expect(failure).toMatchObject({
+          _tag: "SessionRunnerModel.UnresolvedProviderVariablesError",
+          variables: ["CUSTOM_HOST"],
+        })
+      }),
+    ),
+  )
+
+  it.effect("rejects unsupported non-LanguageModel objects returned by catalog packages", () =>
+    Effect.gen(function* () {
+      const failure = yield* ModelResolver.fromCatalogModel(model("@opencode/ai/providers/custom"), undefined, {
+        loadPackage: () =>
+          Effect.succeed({
+            model: () => ({ invalid: true }) as unknown as LanguageModel,
+          }),
+      }).pipe(Effect.flip)
+
+      expect(failure).toMatchObject({
+        _tag: "SessionRunnerModel.ModelConfigurationError",
+        providerID: "test-provider",
+        modelID: "test-model",
+        package: "@opencode/ai/providers/custom",
+        detail: "Model package did not return a supported chat or image model.",
+      })
     }),
   )
 })

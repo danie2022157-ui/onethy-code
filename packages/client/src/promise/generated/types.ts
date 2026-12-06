@@ -337,6 +337,8 @@ export type ScheduleStatus = "active" | "paused" | "done"
 
 export type ScheduleOutcome = "fired" | "late" | "checked" | "expired" | "skipped" | "disabled" | "failed"
 
+export type TerminalProfile = { id: string; label: string; command: string; args: Array<string>; isDefault: boolean }
+
 export type ReferenceGitSource = { type: "git"; repository: string; branch?: string }
 
 export type GitFileCode = "M" | "A" | "D" | "R" | "C" | "U" | "!"
@@ -1154,6 +1156,8 @@ export type SessionInboxUserPayload1 = {
   skills?: Array<PromptSkillAttachment>
   metadata?: { [x: string]: any }
 }
+
+export type TerminalLocationShell = { location: LocationPublicRef; info: ShellInfo1 }
 
 export type SessionMessageToolStateCompleted = {
   status: "completed"
@@ -2196,6 +2200,8 @@ export type PtyUpdated = {
   data: { info: Pty }
 }
 
+export type TerminalLocationPty = { location: LocationPublicRef; info: Pty }
+
 export type PersistentPtyAdded = {
   id: EventID
   created: number
@@ -2632,6 +2638,12 @@ export type CredentialEntry = {
   label: string
   active: boolean
   value: CredentialValue
+}
+
+export type TerminalInventory = {
+  ptys: Array<TerminalLocationPty>
+  persistentPtys: Array<PersistentPtyInfo>
+  shells: Array<TerminalLocationShell>
 }
 
 export type FormFields1 = [FormField1, ...Array<FormField1>]
@@ -4598,6 +4610,10 @@ export type ExperimentalScheduleResumeOutput = { data: ScheduleInfo }["data"]
 export type ExperimentalScheduleDeleteInput = { readonly scheduleID: string }
 
 export type ExperimentalScheduleDeleteOutput = void
+
+export type ExperimentalTerminalsListOutput = { data: TerminalInventory }["data"]
+
+export type ExperimentalTerminalsProfilesOutput = { data: Array<TerminalProfile> }["data"]
 
 export type ShellListInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 

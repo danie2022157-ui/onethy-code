@@ -85,6 +85,10 @@ export interface Interface {
   readonly update: (id: ID, input: UpdateInput) => Effect.Effect<Info, NotFoundError>
   readonly remove: (id: ID) => Effect.Effect<void, NotFoundError>
   readonly write: (id: ID, data: string) => Effect.Effect<void, NotFoundError>
+  readonly read: (
+    id: ID,
+    lines?: number,
+  ) => Effect.Effect<{ output: string; cursor: number; status: Info["status"]; exitCode?: number }, NotFoundError>
   readonly attach: (id: ID, input: AttachInput) => Effect.Effect<Attachment, NotFoundError | ExitedError>
 }
 
@@ -166,7 +170,8 @@ const layer = Layer.effect(
     const create = Effect.fn("Pty.create")(function* (input: CreateInput) {
       const id = ID.ascending()
       const command = input.command || (yield* shell.resolve({ priority: "config" }))
-      const args = ShellSelect.login(command) ? [...(input.args ?? []), "-l"] : [...(input.args ?? [])]
+      const baseArgs = [...(input.args ?? [])]
+      const args = ShellSelect.login(command) && !baseArgs.includes("-l") ? [...baseArgs, "-l"] : baseArgs
       const cwd = input.cwd || location.directory
       const env = {
         ...process.env,
@@ -257,6 +262,19 @@ const layer = Layer.effect(
       if (session.info.status === "running") session.process.write(data)
     })
 
+    const read = Effect.fn("Pty.read")(function* (id: ID, lines?: number) {
+      const session = yield* requireSession(id)
+      const limit = Math.max(1, Math.min(500, Math.floor(lines ?? 100)))
+      const normalized = session.buffer.replace(/\r\n/g, "\n").replace(/\r/g, "\n")
+      const split = normalized.split("\n")
+      return {
+        output: split.slice(-limit).join("\n"),
+        cursor: session.cursor,
+        status: session.info.status,
+        ...(session.info.exitCode !== undefined ? { exitCode: session.info.exitCode } : {}),
+      }
+    })
+
     const attach = Effect.fn("Pty.attach")(function* (id: ID, input: AttachInput) {
       const session = yield* requireSession(id)
       if (session.info.status !== "running") return yield* new ExitedError({ ptyID: id })
@@ -310,7 +328,7 @@ const layer = Layer.effect(
       }
     })
 
-    return Service.of({ list, get, create, update, remove, write, attach })
+    return Service.of({ list, get, create, update, remove, write, read, attach })
   }),
 )
 

@@ -64,6 +64,7 @@ import { OmniPolicy } from "../omni-policy.js"
 import { OmniSession } from "../omni-session.js"
 import { OmniShell } from "../omni-shell.js"
 import { Permission } from "../permission.js"
+import { Pty } from "../pty.js"
 import { Reference } from "../reference.js"
 import { WebSearch } from "../websearch.js"
 import { Ripgrep } from "../ripgrep.js"
@@ -81,6 +82,7 @@ import { Watcher } from "../filesystem/watcher.js"
 import { PatchTool } from "../tool/plugin/patch.js"
 import { EditTool } from "../tool/plugin/edit.js"
 import { GlobTool } from "../tool/plugin/glob.js"
+import { GenerateImageTool } from "../tool/plugin/generate-image.js"
 import { GrepTool } from "../tool/plugin/grep.js"
 import { McpResourceTools } from "../tool/plugin/mcp-resource.js"
 import { OmniBusTool } from "../tool/plugin/omni-bus.js"
@@ -99,6 +101,7 @@ import { ReadToolFileSystem } from "../tool/read-filesystem.js"
 import { ReadTool } from "../tool/plugin/read.js"
 import { ScheduleTools } from "../tool/plugin/schedule.js"
 import { ShellTool } from "../tool/plugin/shell.js"
+import { TerminalTool } from "../tool/plugin/terminal.js"
 import { SkillTool } from "../tool/plugin/skill.js"
 import { SubagentTool } from "../tool/plugin/subagent.js"
 import { TodoTool } from "../tool/plugin/todo.js"
@@ -166,6 +169,7 @@ const services = [
   OmniSession.Service,
   OmniShell.Service,
   Permission.Service,
+  Pty.Service,
   Form.Service,
   ReadToolFileSystem.Service,
   Reference.Service,
@@ -229,6 +233,7 @@ export const requirements = LayerNode.group([
   OmniSession.node,
   OmniShell.node,
   Permission.node,
+  Pty.node,
   Form.node,
   ReadToolFileSystem.node,
   Reference.node,
@@ -294,6 +299,8 @@ const pre = [
   ReadTool.Plugin,
   ScheduleTools.Plugin,
   ShellTool.Plugin,
+  TerminalTool.Plugin,
+  GenerateImageTool.Plugin,
   SkillTool.Plugin,
   SubagentTool.Plugin,
   TodoTool.Plugin,

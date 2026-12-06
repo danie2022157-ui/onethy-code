@@ -34,7 +34,11 @@ test.each([
   ["file:///tmp/chart.png", "/tmp/chart.png"],
   ["file://localhost/tmp/chart.png", "/tmp/chart.png"],
   ["/tmp/chart.png", "/tmp/chart.png"],
+  ["/C:/tmp/chart.png", "C:/tmp/chart.png"],
   ["./images/chart%20one.svg", "./images/chart one.svg"],
+  ["images/chart.png?v=1", "images/chart.png"],
+  ["images/chart.svg#icon", "images/chart.svg"],
+  ["images/screen #1.PNG", "images/screen #1.PNG"],
   ["chart.png", "chart.png"],
   ["./chart%25.png", "./chart%.png"],
 ])("recognizes local image %s", (source, path) => {

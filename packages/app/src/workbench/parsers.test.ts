@@ -37,4 +37,70 @@ describe("workbench pure parsers", () => {
       column: 5,
     })
   })
+
+  test("parseDiagnosticOutput parses Windows paths with spaces, Oxlint/Miette, ESLint stylish, and esbuild output", () => {
+    const raw = [
+      "C:\\Users\\Danyel Ashford\\repo\\src\\index.ts(14,2): error TS1005: ';' expected.",
+      "C:\\Users\\Danyel Ashford\\repo\\src\\vite.ts:22:8: error: Unexpected token",
+      "",
+      "  x eslint(no-unused-vars): Variable 'unused' is never read.",
+      "   ,-[packages/app/src/demo.ts:31:7]",
+      "",
+      "  ! anti-slop(require-readable-spacing): Expected blank line before this statement.",
+      "   ,-[packages/desktop/script/stage.ts:10:3]",
+      "",
+      "packages/app/src/eslint-demo.tsx",
+      "  45:12  error    Missing return type  @typescript-eslint/explicit-module-boundary-types",
+      "  50:3   warning  Unexpected console   no-console",
+    ].join("\n")
+
+    const diagnostics = parseDiagnosticOutput(raw)
+    expect(diagnostics).toHaveLength(6)
+    expect(diagnostics[0]).toMatchObject({
+      severity: "error",
+      source: "TS1005",
+      message: "';' expected.",
+      file: "C:/Users/Danyel Ashford/repo/src/index.ts",
+      line: 14,
+      column: 2,
+    })
+    expect(diagnostics[1]).toMatchObject({
+      severity: "error",
+      message: "Unexpected token",
+      file: "C:/Users/Danyel Ashford/repo/src/vite.ts",
+      line: 22,
+      column: 8,
+    })
+    expect(diagnostics[2]).toMatchObject({
+      severity: "error",
+      source: "eslint(no-unused-vars)",
+      message: "Variable 'unused' is never read.",
+      file: "packages/app/src/demo.ts",
+      line: 31,
+      column: 7,
+    })
+    expect(diagnostics[3]).toMatchObject({
+      severity: "warning",
+      source: "anti-slop(require-readable-spacing)",
+      file: "packages/desktop/script/stage.ts",
+      line: 10,
+      column: 3,
+    })
+    expect(diagnostics[4]).toMatchObject({
+      severity: "error",
+      source: "@typescript-eslint/explicit-module-boundary-types",
+      message: "Missing return type",
+      file: "packages/app/src/eslint-demo.tsx",
+      line: 45,
+      column: 12,
+    })
+    expect(diagnostics[5]).toMatchObject({
+      severity: "warning",
+      source: "no-console",
+      message: "Unexpected console",
+      file: "packages/app/src/eslint-demo.tsx",
+      line: 50,
+      column: 3,
+    })
+  })
 })

@@ -2,17 +2,24 @@ export * as ModelResolver from "./model-resolver.js"
 
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import {
+  AIError,
   DecisionModel,
   DecisionModelCompatibility,
   DecisionModelSchema,
   HttpOptions,
+  Image,
   ImageModel,
   ImageModelSchema,
+  LLMEvent,
   LanguageModel,
   ProviderConfigurationError,
+  ProviderID,
+  type ImageRequestFor,
+  type LLMRequest,
+  type UsageInput,
 } from "@opencode/ai/effect"
-import { Auth, mergeHttpOptions } from "@opencode/ai/route"
-import { Context, Effect, Layer, Schema, Struct } from "effect"
+import { Auth, Endpoint, ProviderShared, RequestExecutor, mergeHttpOptions, type AnyRoute } from "@opencode/ai/route"
+import { Context, Effect, Layer, Schema, Stream, Struct } from "effect"
 import { AISDK } from "./aisdk.js"
 import { Credential } from "./credential.js"
 import { Integration } from "./integration.js"
@@ -241,10 +248,25 @@ const resolveCatalogModel = Effect.fn("ModelResolver.resolveCatalogModel")(funct
     )
   }
   const { resolved, configured, module, settings } = yield* loadCatalogPackage(model, credential, dependencies)
+  const runtime: unknown = yield* Effect.try({
+    try: () => module.model(resolved.modelID ?? resolved.id, settings),
+    catch: (cause) => constructionError(resolved, cause),
+  })
+  if (runtime instanceof ImageModel) {
+    const baseURL = "baseURL" in settings && typeof settings.baseURL === "string" ? settings.baseURL : undefined
+    return languageModelFromImage(resolved, runtime, baseURL)
+  }
+  if (!(runtime instanceof LanguageModel)) {
+    return yield* new ModelConfigurationError({
+      providerID: resolved.providerID,
+      modelID: resolved.id,
+      package: resolved.package ?? "unknown",
+      detail: "Model package did not return a supported chat or image model.",
+    })
+  }
   return yield* Effect.try({
-    try: () => {
-      const runtime = module.model(resolved.modelID ?? resolved.id, settings)
-      return LanguageModel.update(runtime, {
+    try: () =>
+      LanguageModel.update(runtime, {
         provider: resolved.canonical ?? resolved.providerID,
         compatibility: resolved.compatibility
           ? Object.assign({}, runtime.compatibility, resolved.compatibility)
@@ -257,8 +279,7 @@ const resolveCatalogModel = Effect.fn("ModelResolver.resolveCatalogModel")(funct
             new HttpOptions({ ...Provider.timeouts(configured), encoding: Provider.encoding(configured) }),
           ),
         },
-      })
-    },
+      }),
     catch: (cause) => constructionError(resolved, cause),
   })
 })
@@ -337,7 +358,7 @@ function validateProviderVariables(
   model: RuntimeInfo,
   resolved: LanguageModel,
 ): Effect.Effect<LanguageModel, UnresolvedProviderVariablesError> {
-  const baseURL = resolved.route.endpoint.baseURL
+  const baseURL = resolved.route?.endpoint?.baseURL
   if (typeof baseURL !== "string") return Effect.succeed(resolved)
   const failure = unresolvedProviderVariables(model, baseURL)
   return failure ? Effect.fail(failure) : Effect.succeed(resolved)
@@ -594,3 +615,110 @@ export const node = makeLocationNode({
   layer,
   deps: [Provider.node, Model.node, Integration.node, Npm.node, AISDK.node],
 })
+
+function buildImageRequest(imageModel: ImageModel, request: LLMRequest): Effect.Effect<ImageRequestFor, AIError> {
+  const content = request.messages.findLast((message) => message.role === "user")?.content ?? []
+  const prompt = content
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("\n")
+    .trim()
+  if (!prompt) return Effect.fail(ProviderShared.invalidRequest("Image generation requires a text prompt."))
+  const images = content.flatMap((part) =>
+    part.type === "media" && part.media.mediaType.startsWith("image/") ? [part.media] : [],
+  )
+  return Effect.try({
+    try: () =>
+      Image.request({
+        model: imageModel,
+        prompt,
+        ...(images.length > 0 ? { images } : {}),
+        ...(request.http ? { http: request.http } : {}),
+      }),
+    catch: (cause) =>
+      cause instanceof AIError ? cause : ProviderShared.invalidRequest("Invalid image generation request", cause),
+  })
+}
+
+function languageModelFromImage(info: RuntimeInfo, imageModel: ImageModel, resolvedBaseURL?: string): LanguageModel {
+  const providerID = info.canonical ?? info.providerID
+  const baseURL =
+    resolvedBaseURL ?? (typeof info.settings?.baseURL === "string" ? info.settings.baseURL : "https://image-model.local")
+  const route: AnyRoute = {
+    compact: undefined,
+    id: imageModel.route.id,
+    provider: ProviderID.make(providerID),
+    protocol: "image-chat",
+    sanitizer: "none",
+    endpoint: Endpoint.path("/", { baseURL }),
+    auth: Auth.none,
+    transport: {
+      id: "image-chat",
+      prepare: (input) => Effect.succeed(input.body),
+      execute: () => Effect.succeed({ frames: Stream.empty }),
+    },
+    defaults: {},
+    body: {
+      schema: Schema.Unknown,
+      from: (request) => buildImageRequest(imageModel, request),
+    },
+    with: () => route,
+    model: (input) =>
+      LanguageModel.make({ ...input, provider: "provider" in input ? input.provider : providerID, route }),
+    prepareTransport: (body) => Effect.succeed(body),
+    streamPrepared: (prepared, _request, runtime) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const imageRequest = prepared as ImageRequestFor
+          const generated =
+            imageModel.route.kind === "queued"
+              ? imageModel.route
+                  .start(imageRequest, runtime.http.execute)
+                  .pipe(Effect.flatMap((generation) => generation.await()))
+              : imageModel.route.generate(imageRequest, runtime.http.execute)
+          const response = yield* generated
+          const assets = yield* Effect.forEach(response.images, (asset) =>
+            asset.materialize().pipe(
+              Effect.provideService(RequestExecutor.Service, runtime.http),
+              Effect.orElseSucceed(() => asset),
+            ),
+          )
+          if (assets.length === 0) {
+            return yield* ProviderShared.invalidRequest("Image model returned no images.")
+          }
+          const usage: UsageInput | undefined =
+            response.usage?.type === "tokens"
+              ? {
+                  ...(response.usage.input === undefined ? {} : { inputTokens: response.usage.input }),
+                  ...(response.usage.output === undefined ? {} : { outputTokens: response.usage.output }),
+                }
+              : undefined
+          return Stream.fromIterable([
+            LLMEvent.stepStart({ index: 0 }),
+            ...assets.map((media) =>
+              LLMEvent.media({
+                media,
+                ...(response.providerMetadata ? { providerMetadata: response.providerMetadata } : {}),
+              }),
+            ),
+            LLMEvent.stepFinish({
+              index: 0,
+              reason: { normalized: "stop" },
+              ...(usage ? { usage } : {}),
+              ...(response.providerMetadata ? { providerMetadata: response.providerMetadata } : {}),
+            }),
+            LLMEvent.finish({
+              reason: { normalized: "stop" },
+              ...(usage ? { usage } : {}),
+            }),
+          ])
+        }),
+      ),
+  }
+  return LanguageModel.make({
+    id: info.modelID ?? info.id,
+    provider: providerID,
+    route,
+    compatibility: info.compatibility,
+  })
+}

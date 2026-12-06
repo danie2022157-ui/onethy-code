@@ -261,6 +261,8 @@ import type {
   ExperimentalScheduleResumeOutput,
   ExperimentalScheduleDeleteInput,
   ExperimentalScheduleDeleteOutput,
+  ExperimentalTerminalsListOutput,
+  ExperimentalTerminalsProfilesOutput,
   ShellListInput,
   ShellListOutput,
   ShellCreateInput,
@@ -1668,6 +1670,30 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
+      },
+      terminals: {
+        list: (requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalTerminalsListOutput }>(
+            {
+              method: "GET",
+              path: `/api/experimental/terminals`,
+              successStatus: 200,
+              declaredStatuses: [400, 401],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
+        profiles: (requestOptions?: RequestOptions) =>
+          request<{ readonly data: ExperimentalTerminalsProfilesOutput }>(
+            {
+              method: "GET",
+              path: `/api/experimental/terminals/profiles`,
+              successStatus: 200,
+              declaredStatuses: [400, 401],
+              empty: false,
+            },
+            requestOptions,
+          ).then((value) => value.data),
       },
       git: {
         summary: (input?: ExperimentalGitSummaryInput, requestOptions?: RequestOptions) =>

@@ -1,7 +1,50 @@
-import { Marked } from "marked"
+import { Marked, type MarkedExtension } from "marked"
+
+const localImageExtensionPattern = /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)(?:[?#][^\s]*)?$/i
+const localImageMarkdownPattern = /^!\[([^\]\n]*)\]\(([^)\r\n]+)\)/
+
+function escapeHtmlAttr(value: string) {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
+const localImageWithSpacesExtension: MarkedExtension = {
+  extensions: [
+    {
+      name: "localImageWithSpaces",
+      level: "inline",
+      start(src) {
+        const index = src.indexOf("![")
+        return index === -1 ? undefined : index
+      },
+      tokenizer(src) {
+        const match = localImageMarkdownPattern.exec(src)
+        if (!match) return
+        const trimmed = match[2].trim()
+        if (trimmed.startsWith("<")) return
+        if (!/[ \t]/.test(trimmed)) return
+        if (/\s+["'(]/.test(trimmed)) return
+        if (!/^file:/i.test(trimmed) && /^[a-z][a-z\d+.-]*:/i.test(trimmed) && !/^[a-z]:[\\/]/i.test(trimmed)) {
+          return
+        }
+        if (!localImageExtensionPattern.test(trimmed)) return
+        return {
+          type: "localImageWithSpaces",
+          raw: match[0],
+          alt: match[1],
+          href: trimmed.replace(/\\/g, "/").replace(/ /g, "%20"),
+        }
+      },
+      renderer(token) {
+        const alt = typeof token.alt === "string" ? token.alt : ""
+        const href = typeof token.href === "string" ? token.href : ""
+        return `<img src="${escapeHtmlAttr(href)}" alt="${escapeHtmlAttr(alt)}">`
+      },
+    },
+  ],
+}
 
 export function createMarkdownBase() {
-  return new Marked({
+  return new Marked(localImageWithSpacesExtension, {
     renderer: {
       link({ href, title, tokens }) {
         const titleAttr = title ? ` title="${title}"` : ""

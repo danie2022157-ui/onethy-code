@@ -73,3 +73,37 @@ test("keeps code blocks, math, and large messages on the worker path", () => {
   expect(parseSmallMarkdown("$$x + y$$")).toBeUndefined()
   expect(parseSmallMarkdown("a".repeat(1025))).toBeUndefined()
 })
+
+test("renders local image paths containing spaces while keeping titled images intact", () => {
+  const parser = createMarkdownBase()
+  const spaceCases = [
+    [
+      "![alt](C:\\Users\\Danyel Ashford\\Desktop\\test.png)",
+      '<p><img src="C:/Users/Danyel%20Ashford/Desktop/test.png" alt="alt"></p>\n',
+    ],
+    [
+      "![alt](C:/Users/Danyel Ashford/Desktop/test.png)",
+      '<p><img src="C:/Users/Danyel%20Ashford/Desktop/test.png" alt="alt"></p>\n',
+    ],
+    [
+      "![alt](file:///C:/Users/Danyel Ashford/Desktop/test.png)",
+      '<p><img src="file:///C:/Users/Danyel%20Ashford/Desktop/test.png" alt="alt"></p>\n',
+    ],
+    [
+      "![alt](./my folder/img.png)",
+      '<p><img src="./my%20folder/img.png" alt="alt"></p>\n',
+    ],
+  ] as const
+
+  for (const [markdown, expected] of spaceCases) {
+    expect(parser.parse(markdown, { async: false })).toBe(expected)
+    expect(parseSmallMarkdown(markdown)).toBe(expected)
+  }
+
+  expect(parser.parse('![a](https://example.com/a.png "Title")', { async: false })).toBe(
+    '<p><img src="https://example.com/a.png" alt="a" title="Title"></p>\n',
+  )
+  expect(parser.parse('![a](./a.png "Title")', { async: false })).toBe(
+    '<p><img src="./a.png" alt="a" title="Title"></p>\n',
+  )
+})

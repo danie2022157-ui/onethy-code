@@ -61,6 +61,15 @@ if (typeof window !== "undefined" && purifier.isSupported) {
     node.removeAttribute("srcset")
   })
   purifier.addHook("afterSanitizeAttributes", (node: Element) => {
+    if (node instanceof HTMLImageElement) {
+      const src = node.getAttribute("src") ?? ""
+      if (/^https?:/i.test(src)) {
+        node.setAttribute("referrerpolicy", "no-referrer")
+        node.setAttribute("loading", "lazy")
+      }
+      return
+    }
+
     if (!(node instanceof HTMLAnchorElement)) return
 
     if (node.target !== "_blank") return

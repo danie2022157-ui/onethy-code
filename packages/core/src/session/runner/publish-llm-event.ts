@@ -115,6 +115,7 @@ export const createLLMEventPublisher = (bus: Pick<Bus.Interface, "publish">, inp
   let stepStarted = false
   let providerFailed = false
   let outputStarted = false
+  let mediaCount = 0
   let stepFailure: SessionError.Error | undefined
   let stepSettlement: StepRecord["finish"]
 
@@ -470,6 +471,37 @@ export const createLLMEventPublisher = (bus: Pick<Bus.Interface, "publish">, inp
       case "reasoning-end":
         yield* reasoning.end(event.id, native(event.providerMetadata), event.text)
         return
+      case "media": {
+        const inline = event.media.inline()
+        const uri = inline ? inline.dataUrl : event.media.source.type === "url" ? event.media.source.url : undefined
+        if (!uri) return
+        outputStarted = true
+        const id = `media_${assistantMessageID}_${mediaCount++}`
+        const mime = inline ? inline.mime : event.media.mediaType
+        const meta = native(event.providerMetadata)
+        const tool = yield* startToolInput({ id, name: "image_generation", providerExecuted: true })
+        yield* endToolInput({ id, name: "image_generation" }, "{}")
+        tool.called = true
+        tool.settled = true
+        yield* bus.publish(SessionEvent.Tool.Called, {
+          sessionID: input.sessionID,
+          assistantMessageID,
+          id,
+          input: {},
+          executed: true,
+          native: meta,
+        })
+        yield* bus.publish(SessionEvent.Tool.Success, {
+          sessionID: input.sessionID,
+          assistantMessageID,
+          id,
+          content: [{ type: "file", uri, mime }],
+          metadata: { source: "assistant-media" },
+          executed: true,
+          native: meta,
+        })
+        return
+      }
       case "tool-input-start":
         outputStarted = true
         yield* startToolInput(event)

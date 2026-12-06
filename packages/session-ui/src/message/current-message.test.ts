@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { JsonValue, SessionMessageAssistantTool } from "@opencode/client/promise"
-import { currentContentDefaultOpen } from "./current-tool-state"
+import { currentContentDefaultOpen, currentToolImages } from "./current-tool-state"
 
 function tool(name: string, files: JsonValue[] = []): SessionMessageAssistantTool {
   return {
@@ -61,5 +61,70 @@ describe("current content default open", () => {
         true,
       ),
     ).toBe(true)
+  })
+
+  test("opens completed read image tools automatically", () => {
+    const readImg: SessionMessageAssistantTool = {
+      type: "tool",
+      id: "tool_read_img",
+      name: "read",
+      state: {
+        status: "completed",
+        input: { path: "C:\\Users\\demo\\screen.png" },
+        content: [{ type: "text", text: "ok" }],
+        metadata: {},
+      },
+      time: { created: 1, completed: 2 },
+    }
+    const readTxt: SessionMessageAssistantTool = {
+      type: "tool",
+      id: "tool_read_txt",
+      name: "read",
+      state: {
+        status: "completed",
+        input: { path: "src/app.ts" },
+        content: [{ type: "text", text: "ok" }],
+        metadata: {},
+      },
+      time: { created: 1, completed: 2 },
+    }
+    expect(currentContentDefaultOpen(readImg, false, false)).toBe(true)
+    expect(currentContentDefaultOpen(readTxt, false, false)).toBeUndefined()
+  })
+
+  test("extracts image attachments and screenshotPath from completed tool calls", () => {
+    const withFile: SessionMessageAssistantTool = {
+      type: "tool",
+      id: "tool_browser_shot",
+      name: "web_browser",
+      state: {
+        status: "completed",
+        input: { action: "screenshot" },
+        content: [
+          { type: "text", text: "Captured screenshot." },
+          { type: "file", uri: "data:image/png;base64,AAAA", mime: "image/png", name: "shot.png" },
+          { type: "file", uri: "data:text/plain;base64,AA==", mime: "text/plain", name: "log.txt" },
+        ],
+        metadata: {},
+      },
+      time: { created: 1, completed: 2 },
+    }
+    expect(currentToolImages(withFile)).toEqual([
+      { uri: "data:image/png;base64,AAAA", mime: "image/png", name: "shot.png" },
+    ])
+
+    const withMetadata: SessionMessageAssistantTool = {
+      type: "tool",
+      id: "tool_browser_meta",
+      name: "web_browser",
+      state: {
+        status: "completed",
+        input: { action: "screenshot" },
+        content: [{ type: "text", text: "Captured." }],
+        metadata: { screenshotPath: "C:\\tmp\\shot.png" },
+      },
+      time: { created: 1, completed: 2 },
+    }
+    expect(currentToolImages(withMetadata)).toEqual([{ localPath: "C:/tmp/shot.png", mime: "image/png" }])
   })
 })

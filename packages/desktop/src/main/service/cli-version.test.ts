@@ -1,12 +1,30 @@
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import { keptStages, serviceVersion, shouldRetryEnsure } from "./cli-version"
 
 describe("cli-version", () => {
+  const originalOnethyActive = process.env.ONETHY_ACTIVE
+
+  afterEach(() => {
+    if (originalOnethyActive === undefined) {
+      delete process.env.ONETHY_ACTIVE
+      return
+    }
+    process.env.ONETHY_ACTIVE = originalOnethyActive
+  })
+
   test.each([
     { channel: "beta" as const, isolated: false, mode: "initial" as const, version: "0.0.0-beta-2", expected: undefined },
     { channel: "beta" as const, isolated: true, mode: "initial" as const, version: "0.0.0-beta-2", expected: "0.0.0-beta-2" },
     { channel: "prod" as const, isolated: false, mode: "initial" as const, version: "2.0.32", expected: "2.0.32" },
   ])("serviceVersion($channel, isolated=$isolated) -> $expected", (input) => {
+    expect(serviceVersion(input)).toBe(input.expected)
+  })
+
+  test.each([
+    { channel: "local" as const, isolated: true, mode: "initial" as const, version: "2.0.0-local-123", expected: "2.0.0-local-123" },
+    { channel: "local" as const, isolated: false, mode: "initial" as const, version: "2.0.0-local-123", expected: undefined },
+  ])("serviceVersion with ONETHY_ACTIVE=1 ($channel, isolated=$isolated) -> $expected", (input) => {
+    process.env.ONETHY_ACTIVE = "1"
     expect(serviceVersion(input)).toBe(input.expected)
   })
 

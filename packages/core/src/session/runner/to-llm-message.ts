@@ -152,6 +152,48 @@ const toolResult = (tool: SessionMessage.AssistantTool, providerMetadata: Provid
   }
 }
 
+const assistantMediaParts = (
+  item: SessionMessage.AssistantTool,
+  sameProvider: boolean,
+  meta: ProviderMetadata | undefined,
+): ContentPart[] | undefined => {
+  if (
+    item.executed !== true ||
+    item.name !== "image_generation" ||
+    item.state.status !== "completed" ||
+    item.state.metadata?.source !== "assistant-media"
+  ) {
+    return undefined
+  }
+  if (!sameProvider) return [{ type: "text", text: "[Generated image]" }]
+  const mediaParts = item.state.content.flatMap((file): ContentPart[] => {
+    if (file.type !== "file") return []
+    const parsed = Media.parseDataUrl(file.uri)
+    if (parsed) {
+      return [
+        {
+          type: "media",
+          media: parsed,
+          ...(file.name ? { filename: file.name } : {}),
+          ...(meta ? { providerMetadata: meta } : {}),
+        },
+      ]
+    }
+    if (/^https?:\/\//i.test(file.uri)) {
+      return [
+        {
+          type: "media",
+          media: Media.url(file.uri, { mediaType: file.mime }),
+          ...(file.name ? { filename: file.name } : {}),
+          ...(meta ? { providerMetadata: meta } : {}),
+        },
+      ]
+    }
+    return []
+  })
+  return mediaParts.length > 0 ? mediaParts : [{ type: "text", text: "[Generated image]" }]
+}
+
 const assistant = (message: SessionMessage.Assistant, model: Model.Ref, providerMetadataKey: string) => {
   const sameProvider = message.model.providerID === model.providerID
   const sameModel = sameProvider && message.model.id === model.id
@@ -189,6 +231,12 @@ const assistant = (message: SessionMessage.Assistant, model: Model.Ref, provider
     const reuseToolProviderMetadata =
       reuseProviderMetadata ||
       (sameModel && item.executed === true && (item.state.status === "completed" || item.state.status === "error"))
+    const mediaReply = assistantMediaParts(
+      item,
+      sameProvider,
+      reuseToolProviderMetadata ? providerMetadata(providerMetadataKey, item.native) : undefined,
+    )
+    if (mediaReply) return mediaReply
     const call = toolCall(
       item,
       reuseToolProviderMetadata ? providerMetadata(providerMetadataKey, item.native) : undefined,

@@ -1,5 +1,4 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
-import type { ShellInfo1 } from "@opencode/client/promise"
 import { Icon } from "@opencode/ui/icon"
 import { Loader } from "@opencode/ui/loader"
 import { Tooltip } from "@opencode/ui/tooltip"
@@ -7,7 +6,7 @@ import { useOnethyI18n } from "@/runtime/i18n/onethy"
 import { usePlatform } from "@/runtime/platform/platform"
 import { showToast } from "@/shell/notifications/toast"
 import { TerminalPromptIcon } from "../icons"
-import { useWorkbench } from "../state"
+import { useWorkbench, type ShellRunInfo } from "../state"
 
 type OutputData = {
   output: string
@@ -45,14 +44,14 @@ export function OutputTab(props: { visible?: boolean }) {
   const platform = usePlatform()
   const { tr, intl } = useOnethyI18n()
 
-  const formatStatusLabel = (status: ShellInfo1["status"]) => {
+  const formatStatusLabel = (status: ShellRunInfo["status"]) => {
     if (status === "running") return tr("Running", "Executando")
     if (status === "exited") return tr("Completed", "Concluído")
     if (status === "timeout") return tr("Timeout", "Timeout")
     return tr("Terminated", "Encerrado")
   }
 
-  const [runs, setRuns] = createSignal<readonly ShellInfo1[]>([])
+  const [liveRuns, setLiveRuns] = createSignal<readonly ShellRunInfo[]>([])
   const [selectedId, setSelectedId] = createSignal<string | undefined>(undefined)
   const [listLoading, setListLoading] = createSignal(false)
   const [listError, setListError] = createSignal<string | undefined>(undefined)
@@ -64,13 +63,32 @@ export function OutputTab(props: { visible?: boolean }) {
   let listGen = 0
   let outputGen = 0
 
+  const runs = createMemo<readonly ShellRunInfo[]>(() => {
+    const dir = workbench.activeDirectory()
+    const recorded = dir ? workbench.shellRuns(dir) : []
+    const byId = new Map<string, ShellRunInfo>()
+
+    for (const item of liveRuns()) {
+      byId.set(item.id, item)
+    }
+
+    for (const entry of recorded) {
+      const existing = byId.get(entry.info.id)
+      if (!existing || (existing.status === "running" && entry.info.status !== "running")) {
+        byId.set(entry.info.id, entry.info)
+      }
+    }
+
+    return Array.from(byId.values()).toSorted((a, b) => b.time.started - a.time.started)
+  })
+
   const selectedRun = createMemo(() => runs().find((item) => item.id === selectedId()))
 
   const loadRuns = async () => {
     const ctx = workbench.activeServerCtx()
     const location = workbench.activeLocation()
     if (!ctx || !location) {
-      setRuns([])
+      setLiveRuns([])
       setSelectedId(undefined)
       setOutputData(undefined)
       return
@@ -80,9 +98,20 @@ export function OutputTab(props: { visible?: boolean }) {
     setListLoading(true)
     setListError(undefined)
 
-    const result = await ctx.sdk.api.shell
-      .list({ location })
-      .then((res) => ({ ok: true as const, data: res.data }))
+    const result = await Promise.all([
+      ctx.sdk.api.shell.list({ location }),
+      ctx.sdk.api.experimental.terminals.list().catch(() => undefined),
+    ])
+      .then(([runningRes, inventory]) => {
+        const matchingFromInventory =
+          inventory?.shells
+            .filter((entry) => entry.location.directory === location.directory)
+            .map((entry) => entry.info) ?? []
+        const byId = new Map<string, ShellRunInfo>()
+        for (const item of matchingFromInventory) byId.set(item.id, item)
+        for (const item of runningRes.data) byId.set(item.id, item)
+        return { ok: true as const, data: Array.from(byId.values()) }
+      })
       .catch((err) => ({ ok: false as const, message: err instanceof Error ? err.message : String(err) }))
 
     if (gen !== listGen) return
@@ -93,11 +122,15 @@ export function OutputTab(props: { visible?: boolean }) {
       return
     }
 
-    const sorted = [...result.data].sort((a, b) => b.time.started - a.time.started)
-    setRuns(sorted)
+    const sorted = [...result.data].toSorted((a, b) => b.time.started - a.time.started)
+    setLiveRuns(sorted)
+    for (const item of sorted) {
+      workbench.recordShellRun(location.directory, item)
+    }
+    const merged = runs()
     setSelectedId((prev) => {
-      if (prev && sorted.some((item) => item.id === prev)) return prev
-      return sorted[0]?.id
+      if (prev && merged.some((item) => item.id === prev)) return prev
+      return merged[0]?.id
     })
   }
 
@@ -118,17 +151,41 @@ export function OutputTab(props: { visible?: boolean }) {
     if (gen !== outputGen) return
     setOutputLoading(false)
 
+    const cached = workbench.shellRuns(location.directory).find((item) => item.info.id === shellID)?.cachedOutput
     if (!result.ok) {
+      if (cached) {
+        setOutputData(cached)
+        setOutputError(undefined)
+        return
+      }
       setOutputError(result.message)
       return
     }
 
-    setOutputData({
+    const nextOutput: OutputData = {
       output: result.data.output,
       size: result.data.size,
       truncated: result.data.truncated,
-    })
+    }
+    setOutputData(nextOutput)
+    const currentRun = selectedRun()
+    if (currentRun && currentRun.id === shellID) {
+      workbench.recordShellRun(location.directory, currentRun, nextOutput)
+    }
   }
+
+  // Keep a valid run selected whenever runs update (e.g., cached completed runs).
+  createEffect(() => {
+    const list = runs()
+    const current = selectedId()
+    if (list.length === 0) {
+      if (current !== undefined) setSelectedId(undefined)
+      return
+    }
+    if (!current || !list.some((item) => item.id === current)) {
+      setSelectedId(list[0].id)
+    }
+  })
 
   // Refetch runs whenever workspace, shellRevision, or tab visibility updates.
   createEffect(() => {
@@ -138,7 +195,7 @@ export function OutputTab(props: { visible?: boolean }) {
     const visible = props.visible !== false
 
     if (!ctx || !location) {
-      setRuns([])
+      setLiveRuns([])
       setSelectedId(undefined)
       setOutputData(undefined)
       return
@@ -155,13 +212,30 @@ export function OutputTab(props: { visible?: boolean }) {
     if (!ctx || !dir) return
 
     const stream = ctx.sdk.event.location(dir)
-    const refresh = () => {
-      if (props.visible === false) return
-      void loadRuns()
-    }
-    const offCreated = stream.on("shell.created", refresh)
-    const offExited = stream.on("shell.exited", refresh)
-    const offDeleted = stream.on("shell.deleted", refresh)
+    const offCreated = stream.on("shell.created", (event) => {
+      workbench.recordShellRun(dir, event.data.info)
+      if (props.visible !== false) void loadRuns()
+    })
+    const offExited = stream.on("shell.exited", (event) => {
+      void Promise.all([
+        ctx.sdk.api.shell.get({ id: event.data.id, location: { directory: dir } }).catch(() => undefined),
+        ctx.sdk.api.shell
+          .output({ id: event.data.id, location: { directory: dir }, limit: 256_000 })
+          .catch(() => undefined),
+      ]).then(([infoRes, outRes]) => {
+        if (infoRes) {
+          const cached = outRes
+            ? { output: outRes.data.output, size: outRes.data.size, truncated: outRes.data.truncated }
+            : undefined
+          workbench.recordShellRun(dir, infoRes.data, cached)
+        }
+        if (props.visible !== false) void loadRuns()
+      })
+    })
+    const offDeleted = stream.on("shell.deleted", (event) => {
+      workbench.removeShellRun(dir, event.data.id)
+      if (props.visible !== false) void loadRuns()
+    })
     onCleanup(() => {
       offCreated()
       offExited()
@@ -227,7 +301,8 @@ export function OutputTab(props: { visible?: boolean }) {
       .catch((cause) => (cause instanceof Error ? cause.message : String(cause)))
     setDeletingId(undefined)
 
-    if (err) {
+    const isNotFound = err ? /not found|404/i.test(err) : false
+    if (err && !isNotFound) {
       showToast({
         variant: "error",
         title: tr("Failed to delete execution", "Falha ao excluir execução"),
@@ -236,8 +311,9 @@ export function OutputTab(props: { visible?: boolean }) {
       return
     }
 
-    const next = runs().filter((item) => item.id !== id)
-    setRuns(next)
+    setLiveRuns((prev) => prev.filter((item) => item.id !== id))
+    workbench.removeShellRun(location.directory, id)
+    const next = runs()
     if (selectedId() === id) {
       setSelectedId(next[0]?.id)
       if (next.length === 0) setOutputData(undefined)

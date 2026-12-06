@@ -73,6 +73,8 @@ export interface Interface {
   ) => Effect.Effect<Shell.Info, E | AppProcess.AppProcessError, R>
   // Currently running commands only; exited shells are retained for get/output but excluded here.
   readonly list: () => Effect.Effect<Shell.Info[]>
+  // All retained commands (running + recently exited).
+  readonly listAll: () => Effect.Effect<Shell.Info[]>
   readonly get: (id: Shell.ID) => Effect.Effect<Shell.Info, NotFoundError>
   // Resolves once the command reaches a terminal status, returning its final Info. Fails with
   // NotFoundError if the command is unknown or is removed before it terminates.
@@ -191,6 +193,10 @@ const layer = () =>
         return Array.from(commands.values())
           .filter((command) => command.info.status === "running")
           .map((command) => command.info)
+      })
+
+      const listAll = Effect.fn("Shell.listAll")(function* () {
+        return Array.from(commands.values()).map((command) => command.info)
       })
 
       const get = Effect.fn("Shell.get")(function* (id: Shell.ID) {
@@ -455,7 +461,7 @@ const layer = () =>
         return command.info
       })
 
-      return Service.of({ create, list, get, wait, result, timeout, output, remove })
+      return Service.of({ create, list, listAll, get, wait, result, timeout, output, remove })
     }),
   )
 

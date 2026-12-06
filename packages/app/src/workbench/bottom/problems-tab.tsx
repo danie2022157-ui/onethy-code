@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { Icon } from "@opencode/ui/icon"
 import { Loader } from "@opencode/ui/loader"
 import { Tooltip } from "@opencode/ui/tooltip"
@@ -31,16 +31,26 @@ const CHECK_PRESETS: readonly CheckPreset[] = [
 
 const ANSI_ESCAPE = /\x1b\[[0-9;]*[a-zA-Z]/g
 
-// Matches TypeScript/MSBuild style: path/to/file.ts(12,4): error TS2322: Message
-const PAREN_DIAGNOSTIC = /^\s*([^\s:(][^:(\r\n]*?)\((\d+),(\d+)\):\s*(error|warning|warn|info)\s*(?:([A-Za-z0-9_-]+):\s*)?(.+)$/i
+// Matches TypeScript/MSBuild style: path/to/file.ts(12,4): error TS2322: Message (including Windows paths with spaces)
+const PAREN_DIAGNOSTIC =
+  /^\s*((?:[A-Za-z]:[\\/])?[^(\r\n]+?)\((\d+),(\d+)\):\s*(error|warning|warn|info)(?:(?:\s+([A-Za-z0-9_-]+))?:\s*|\s+)(.+)$/i
 
-// Matches colon style with col: path/to/file.ts:12:4 - error TS2322: Message
+// Matches colon style with col: path/to/file.ts:12:4 - error TS2322: Message or file.ts:12:4: error: Message
 const COLON_COL_DIAGNOSTIC =
-  /^\s*([A-Za-z]:[\\/][^:\r\n]+|[^:\s][^:\r\n]*?):(\d+):(\d+)\s*(?:-|–|:)?\s*(error|warning|warn|info)\s*(?:([A-Za-z0-9_-]+):\s*)?(.+)$/i
+  /^\s*([A-Za-z]:[\\/][^:\r\n]+|[^:\r\n]+?):(\d+):(\d+)\s*(?:-|–|:)?\s*(error|warning|warn|info)(?:(?:\s+([A-Za-z0-9_-]+))?:\s*|\s+)(.+)$/i
 
 // Matches colon style without col: path/to/file.ts:12 - error TS2322: Message
 const COLON_LINE_DIAGNOSTIC =
-  /^\s*([A-Za-z]:[\\/][^:\r\n]+|[^:\s][^:\r\n]*?):(\d+)\s*(?:-|–|:)\s*(error|warning|warn|info)\s*(?:([A-Za-z0-9_-]+):\s*)?(.+)$/i
+  /^\s*([A-Za-z]:[\\/][^:\r\n]+|[^:\r\n]+?):(\d+)\s*(?:-|–|:)\s*(error|warning|warn|info)(?:(?:\s+([A-Za-z0-9_-]+))?:\s*|\s+)(.+)$/i
+
+// Matches Oxlint / Miette multi-line headers + location line (,-[file:line:col])
+const MIETTE_HEADER = /^\s*([x×!])\s+([A-Za-z0-9_./()@-]+):\s+(.+)$/i
+const MIETTE_LOCATION = /^\s*[,.╭├│]?\s*[-─]+\[(.+):(\d+):(\d+)\]\s*$/
+
+// Matches ESLint stylish file header + indented line:col items
+const ESLINT_FILE_HEADER =
+  /^(?!\s)(?:[A-Za-z]:[\\/]|\/|\.\.?\/)?[^\r\n]+\.(?:[jt]sx?|[cm][jt]sx?|css|scss|less|jsonc?|vue|svelte|py|rs|go|java|kt|rb|php|sh|yaml|yml)$/i
+const ESLINT_ITEM = /^\s+(\d+):(\d+)\s+(error|warning)\s+(.+?)(?:\s{2,}([A-Za-z0-9_@/-]+))?\s*$/i
 
 function normalizeSeverity(raw: string): DiagnosticProblem["severity"] {
   const lower = raw.toLowerCase()
@@ -60,76 +70,116 @@ export function parseDiagnosticOutput(output: string): DiagnosticProblem[] {
   const lines = clean.split(/\r?\n/)
   const results: DiagnosticProblem[] = []
   const seen = new Set<string>()
+  const pushDiagnostic = (item: Omit<DiagnosticProblem, "id">) => {
+    const key = `${item.file ?? ""}:${item.line ?? 0}:${item.column ?? 0}:${item.severity}:${item.message}`
+    if (seen.has(key)) return
+    seen.add(key)
+    results.push({
+      id: `diag:${results.length}:${item.file ?? "none"}:${item.line ?? 0}:${item.column ?? 0}`,
+      ...item,
+    })
+  }
+
+  let pendingMiette: { severity: DiagnosticProblem["severity"]; source: string; message: string; ttl: number } | undefined
+  let eslintFile: string | undefined
 
   for (const rawLine of lines) {
     const lineText = rawLine.trimEnd()
-    if (!lineText) continue
+    if (!lineText) {
+      eslintFile = undefined
+      if (pendingMiette) {
+        pendingMiette.ttl -= 1
+        if (pendingMiette.ttl <= 0) pendingMiette = undefined
+      }
+      continue
+    }
+
+    if (pendingMiette) {
+      const mietteLoc = MIETTE_LOCATION.exec(lineText)
+      if (mietteLoc) {
+        pushDiagnostic({
+          severity: pendingMiette.severity,
+          source: pendingMiette.source,
+          message: pendingMiette.message,
+          file: normalizeDiagnosticFile(mietteLoc[1]),
+          line: Number(mietteLoc[2]),
+          column: Number(mietteLoc[3]),
+        })
+        pendingMiette = undefined
+        continue
+      }
+      pendingMiette.ttl -= 1
+      if (pendingMiette.ttl <= 0) pendingMiette = undefined
+    }
+
+    const mietteHead = MIETTE_HEADER.exec(lineText)
+    if (mietteHead) {
+      pendingMiette = {
+        severity: mietteHead[1] === "!" ? "warning" : "error",
+        source: mietteHead[2].trim(),
+        message: mietteHead[3].trim(),
+        ttl: 3,
+      }
+      eslintFile = undefined
+      continue
+    }
 
     const parenMatch = PAREN_DIAGNOSTIC.exec(lineText)
     if (parenMatch) {
-      const file = normalizeDiagnosticFile(parenMatch[1])
-      const line = Number(parenMatch[2])
-      const column = Number(parenMatch[3])
-      const severity = normalizeSeverity(parenMatch[4])
-      const code = parenMatch[5]?.trim()
-      const message = parenMatch[6].trim()
-      const key = `${file}:${line}:${column}:${severity}:${message}`
-      if (!seen.has(key)) {
-        seen.add(key)
-        results.push({
-          id: `diag:${results.length}:${file}:${line}:${column}`,
-          severity,
-          source: code || "Diagnóstico",
-          message,
-          file,
-          line,
-          column,
-        })
-      }
+      pushDiagnostic({
+        severity: normalizeSeverity(parenMatch[4]),
+        source: parenMatch[5]?.trim() || "Diagnóstico",
+        message: parenMatch[6].trim(),
+        file: normalizeDiagnosticFile(parenMatch[1]),
+        line: Number(parenMatch[2]),
+        column: Number(parenMatch[3]),
+      })
+      eslintFile = undefined
       continue
     }
 
     const colonColMatch = COLON_COL_DIAGNOSTIC.exec(lineText)
     if (colonColMatch) {
-      const file = normalizeDiagnosticFile(colonColMatch[1])
-      const line = Number(colonColMatch[2])
-      const column = Number(colonColMatch[3])
-      const severity = normalizeSeverity(colonColMatch[4])
-      const code = colonColMatch[5]?.trim()
-      const message = colonColMatch[6].trim()
-      const key = `${file}:${line}:${column}:${severity}:${message}`
-      if (!seen.has(key)) {
-        seen.add(key)
-        results.push({
-          id: `diag:${results.length}:${file}:${line}:${column}`,
-          severity,
-          source: code || "Diagnóstico",
-          message,
-          file,
-          line,
-          column,
-        })
-      }
+      pushDiagnostic({
+        severity: normalizeSeverity(colonColMatch[4]),
+        source: colonColMatch[5]?.trim() || "Diagnóstico",
+        message: colonColMatch[6].trim(),
+        file: normalizeDiagnosticFile(colonColMatch[1]),
+        line: Number(colonColMatch[2]),
+        column: Number(colonColMatch[3]),
+      })
+      eslintFile = undefined
       continue
     }
 
     const colonLineMatch = COLON_LINE_DIAGNOSTIC.exec(lineText)
     if (colonLineMatch) {
-      const file = normalizeDiagnosticFile(colonLineMatch[1])
-      const line = Number(colonLineMatch[2])
-      const severity = normalizeSeverity(colonLineMatch[3])
-      const code = colonLineMatch[4]?.trim()
-      const message = colonLineMatch[5].trim()
-      const key = `${file}:${line}:0:${severity}:${message}`
-      if (!seen.has(key)) {
-        seen.add(key)
-        results.push({
-          id: `diag:${results.length}:${file}:${line}:0`,
-          severity,
-          source: code || "Diagnóstico",
-          message,
-          file,
-          line,
+      pushDiagnostic({
+        severity: normalizeSeverity(colonLineMatch[3]),
+        source: colonLineMatch[4]?.trim() || "Diagnóstico",
+        message: colonLineMatch[5].trim(),
+        file: normalizeDiagnosticFile(colonLineMatch[1]),
+        line: Number(colonLineMatch[2]),
+      })
+      eslintFile = undefined
+      continue
+    }
+
+    if (ESLINT_FILE_HEADER.test(lineText.trim())) {
+      eslintFile = normalizeDiagnosticFile(lineText.trim())
+      continue
+    }
+
+    if (eslintFile) {
+      const eslintMatch = ESLINT_ITEM.exec(lineText)
+      if (eslintMatch) {
+        pushDiagnostic({
+          severity: normalizeSeverity(eslintMatch[3]),
+          source: eslintMatch[5]?.trim() || "eslint",
+          message: eslintMatch[4].trim(),
+          file: eslintFile,
+          line: Number(eslintMatch[1]),
+          column: Number(eslintMatch[2]),
         })
       }
     }
@@ -149,7 +199,7 @@ function toWorkspaceRelativePath(file: string, workspaceDir: string | undefined)
   return normalizedFile
 }
 
-export function ProblemsTab() {
+export function ProblemsTab(props?: { onOpenOutput?: () => void }) {
   const workbench = useWorkbench()
   const { tr } = useOnethyI18n()
 
@@ -158,6 +208,41 @@ export function ProblemsTab() {
   const [customCommand, setCustomCommand] = createSignal("bun run typecheck")
   const [running, setRunning] = createSignal(false)
   const [lastCheckSummary, setLastCheckSummary] = createSignal<CheckSummary | undefined>(undefined)
+
+  let manualPresetDir: string | undefined
+  let detectGen = 0
+
+  const openOutput = () => {
+    if (props?.onOpenOutput) {
+      props.onOpenOutput()
+      return
+    }
+    workbench.openBottom("output")
+  }
+
+  // Auto-select the best matching script from workspace package.json when opening a workspace.
+  createEffect(() => {
+    const ctx = workbench.activeServerCtx()
+    const dir = workbench.activeDirectory()
+    if (!ctx || !dir) return
+    if (manualPresetDir === dir) return
+
+    const gen = ++detectGen
+    void ctx.sdk.api.file
+      .read({ path: "package.json", location: { directory: dir } })
+      .then((bytes) => {
+        if (gen !== detectGen || manualPresetDir === dir) return
+        const raw = new TextDecoder().decode(bytes)
+        const parsed: unknown = JSON.parse(raw)
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return
+        const scripts = (parsed as Record<string, unknown>).scripts
+        if (!scripts || typeof scripts !== "object" || Array.isArray(scripts)) return
+        const scriptKeys = scripts as Record<string, unknown>
+        const preferred = ["typecheck", "check", "lint", "build"].find((key) => typeof scriptKeys[key] === "string")
+        if (preferred) setPresetId(preferred)
+      })
+      .catch(() => undefined)
+  })
 
   const presetLabel = (preset: CheckPreset) =>
     preset.id === "custom" ? tr("Custom command...", "Comando personalizado...") : preset.command
@@ -218,7 +303,7 @@ export function ProblemsTab() {
           source: command,
           message: result.error,
           actionLabel: tr("View in Output", "Ver no Output"),
-          onAction: () => workbench.openBottom("output"),
+          onAction: openOutput,
         },
       ])
       setLastCheckSummary({ kind: "failed" })
@@ -248,7 +333,7 @@ export function ProblemsTab() {
           source: command,
           message: firstLine,
           actionLabel: tr("View in Output", "Ver no Output"),
-          onAction: () => workbench.openBottom("output"),
+          onAction: openOutput,
         },
       ])
       setLastCheckSummary({ kind: "exit", code: result.exit })
@@ -350,7 +435,10 @@ export function ProblemsTab() {
             value={presetId()}
             disabled={running()}
             class="h-6 rounded-[5px] border border-v2-border-border-base bg-v2-background-bg-deep px-2 font-mono text-[11px] text-v2-text-text-base outline-none focus:border-v2-border-border-focus"
-            onChange={(e) => setPresetId(e.currentTarget.value)}
+            onChange={(e) => {
+              manualPresetDir = workbench.activeDirectory()
+              setPresetId(e.currentTarget.value)
+            }}
           >
             <For each={CHECK_PRESETS}>
               {(preset) => <option value={preset.id}>{presetLabel(preset)}</option>}

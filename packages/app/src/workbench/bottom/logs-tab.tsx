@@ -7,17 +7,18 @@ import { usePlatform } from "@/runtime/platform/platform"
 import { showToast } from "@/shell/notifications/toast"
 import { LogsStreamIcon, PlayRunIcon, SearchCodeIcon, StopSquareIcon } from "../icons"
 
-type LogSource = "all" | "server" | "cli" | "tui"
+type LogSource = "all" | "server" | "cli" | "tui" | "desktop"
 type LogLevel = "all" | "ERROR" | "WARN" | "INFO" | "DEBUG"
 
-const SOURCE_VALUES: readonly LogSource[] = ["all", "server", "cli", "tui"]
+const SOURCE_VALUES: readonly LogSource[] = ["all", "server", "cli", "tui", "desktop"]
 
 const LEVEL_VALUES: readonly LogLevel[] = ["all", "ERROR", "WARN", "INFO", "DEBUG"]
 
 function lineColorClass(line: string) {
-  if (line.includes("level=ERROR")) return "text-v2-state-fg-danger"
-  if (line.includes("level=WARN")) return "text-v2-state-fg-warning"
-  if (line.includes("level=DEBUG")) return "text-v2-text-text-faint"
+  const lower = line.toLowerCase()
+  if (line.includes("level=ERROR") || lower.includes("[error]")) return "text-v2-state-fg-danger"
+  if (line.includes("level=WARN") || lower.includes("[warn]")) return "text-v2-state-fg-warning"
+  if (line.includes("level=DEBUG") || lower.includes("[debug]")) return "text-v2-text-text-faint"
   return "text-v2-text-text-base"
 }
 
@@ -33,7 +34,8 @@ export function LogsTab(props: { visible: boolean }) {
     if (value === "all") return tr("Source: All", "Origem: Todas")
     if (value === "server") return tr("Source: Server", "Origem: Server")
     if (value === "cli") return tr("Source: CLI", "Origem: CLI")
-    return tr("Source: TUI", "Origem: TUI")
+    if (value === "tui") return tr("Source: TUI", "Origem: TUI")
+    return tr("Source: Desktop", "Origem: Desktop")
   }
 
   const levelLabel = (value: LogLevel) => {
@@ -80,7 +82,7 @@ export function LogsTab(props: { visible: boolean }) {
       .then((res) => ({ ok: true as const, data: res }))
       .catch((err) => ({ ok: false as const, message: err instanceof Error ? err.message : String(err) }))
 
-    inFlight = false
+    if (gen === requestGen) inFlight = false
     if (disposed || gen !== requestGen) return
     setLoading(false)
 

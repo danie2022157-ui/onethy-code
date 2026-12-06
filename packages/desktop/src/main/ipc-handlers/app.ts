@@ -1,12 +1,13 @@
-import { BrowserWindow } from "electron"
+import path from "node:path"
+import { app, BrowserWindow } from "electron"
 import { parseDesktopNativeBundle } from "@opencode/app/i18n/desktop-native"
-import { errorLogPath, logPath, readLogs, type Level, type Source } from "@opencode/util/observability/log-view"
 import { Effect } from "effect"
 import { AppRpcs } from "../../shared/ipc-rpc"
 import { openExternalURL } from "../files"
 import { checkAppExists, resolveAppPath } from "../files/apps"
 import { setForceFocus } from "../native/debug"
 import { showCliInstaller } from "../native/install-cli"
+import { readDiagnosticLogs } from "../native/log-reader"
 import { DesktopLogging, scoped } from "../native/logging"
 import { createMenu, sendMenuCommand } from "../native/menu"
 import { setNativeTranslations } from "../native/translations"
@@ -40,21 +41,15 @@ export const appHandlers = AppRpcs.toLayer(
       AppSetBackgroundColor: ({ color }) => Effect.sync(() => setBackgroundColor(color)),
       AppExportDebugLogs: () => logging.exportDebug,
       AppReadLogs: ({ source, level, search, lines }) =>
-        promise(async () => {
-          const validSources: ReadonlySet<string> = new Set(["all", "cli", "tui", "server"])
-          const validLevels: ReadonlySet<string> = new Set(["all", "DEBUG", "INFO", "WARN", "ERROR"])
-          const nextSource: Source = source && validSources.has(source) ? (source as Source) : "all"
-          const nextLevel: Level = level && validLevels.has(level) ? (level as Level) : "all"
-          const channel = process.env.ONETHY_CHANNEL || process.env.OPENCODE_CHANNEL || "local"
-          const file = nextLevel === "ERROR" || nextLevel === "WARN" ? errorLogPath(channel) : logPath(channel)
-          const result = await readLogs(file, {
-            source: nextSource,
-            level: nextLevel,
-            search: search?.trim() || undefined,
-            lines: lines ?? 200,
-          }).catch(() => [] as string[])
-          return { file, lines: result }
-        }),
+        promise(() =>
+          readDiagnosticLogs({
+            source,
+            level,
+            search,
+            lines,
+            desktopLogsDir: path.join(app.getPath("userData"), "logs"),
+          }),
+        ),
       AppSetForceFocus: ({ enabled }, context) => promise(() => setForceFocus(sender(handoff, context), enabled)),
       AppRecordFatalRendererError: ({ error }) =>
         scoped("renderer", Effect.logError("fatal renderer error", { ...error })),

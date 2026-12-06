@@ -1,7 +1,7 @@
-import { batch, createEffect, createMemo, createSignal, type Accessor } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createSimpleContext } from "@opencode/ui/context"
-import type { SessionInfo } from "@opencode/client/promise"
+import type { SessionInfo, ShellInfo1 } from "@opencode/client/promise"
 import { useGlobal } from "@/runtime/server/runtime"
 import { ServerConnection, useServers } from "@/runtime/server/registry"
 import { useLayout } from "@/shell/state/layout"
@@ -152,6 +152,19 @@ function writeStoredWorkbench(state: PersistedWorkbenchState) {
   }
 }
 
+export type ShellRunInfo = Omit<ShellInfo1, "metadata">
+
+export type ShellRunOutput = {
+  readonly output: string
+  readonly size: number
+  readonly truncated: boolean
+}
+
+export type ShellRunRecord = {
+  readonly info: ShellRunInfo
+  readonly cachedOutput?: ShellRunOutput
+}
+
 export type ShellRunResult = {
   id?: string
   output: string
@@ -191,6 +204,31 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
     const [pendingEditorRequest, setPendingEditorRequest] = createSignal<EditorOpenRequest | undefined>(undefined)
     const [gitRevision, setGitRevision] = createSignal(0)
     const [shellRevision, setShellRevision] = createSignal(0)
+    const [shellRunsByDir, setShellRunsByDir] = createStore<Record<string, readonly ShellRunRecord[]>>({})
+
+    const recordShellRun = (directory: string, info: ShellRunInfo, cachedOutput?: ShellRunOutput) => {
+      if (!directory) return
+      setShellRunsByDir(directory, (existing = []) => {
+        const prev = existing.find((item) => item.info.id === info.id)
+        const entry: ShellRunRecord = {
+          info,
+          cachedOutput: cachedOutput ?? prev?.cachedOutput,
+        }
+        return [entry, ...existing.filter((item) => item.info.id !== info.id)]
+          .toSorted((a, b) => b.info.time.started - a.info.time.started)
+          .slice(0, 30)
+      })
+    }
+
+    const removeShellRun = (directory: string, id: string) => {
+      if (!directory) return
+      setShellRunsByDir(directory, (existing = []) => existing.filter((item) => item.info.id !== id))
+    }
+
+    const shellRuns = (directory = activeDirectory()) => {
+      if (!directory) return [] as readonly ShellRunRecord[]
+      return shellRunsByDir[directory] ?? []
+    }
 
     const persist = () => {
       writeStoredWorkbench({
@@ -501,6 +539,7 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
           timeout: opts?.timeout ?? 30_000,
         })
         const shellID = created.data.id
+        recordShellRun(dir, created.data)
         setShellRevision((n) => n + 1)
 
         const deadline = Date.now() + (opts?.timeout ?? 30_000) + 2000
@@ -518,6 +557,10 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
           .output({ id: shellID, location: { directory: dir }, limit: 256_000 })
           .catch(() => undefined)
 
+        const cachedOutput = out
+          ? { output: out.data.output, size: out.data.size, truncated: out.data.truncated }
+          : undefined
+        recordShellRun(dir, latest, cachedOutput)
         setShellRevision((n) => n + 1)
         return {
           id: shellID,
@@ -532,6 +575,52 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
         }
       }
     }
+
+    // Global server shell event listener so commands run before Output/Terminal mounts remain visible.
+    createEffect(() => {
+      const ctx = activeServerCtx()
+      if (!ctx) return
+      const sdk = ctx.sdk
+
+      const unsubCreated = sdk.event.on("shell.created", (event) => {
+        const dir = event.location?.directory ?? activeDirectory()
+        if (!dir) return
+        recordShellRun(dir, event.data.info)
+        setShellRevision((n) => n + 1)
+      })
+
+      const unsubExited = sdk.event.on("shell.exited", (event) => {
+        const dir = event.location?.directory ?? activeDirectory()
+        if (!dir) return
+        void Promise.all([
+          ctx.sdk.api.shell.get({ id: event.data.id, location: { directory: dir } }).catch(() => undefined),
+          ctx.sdk.api.shell
+            .output({ id: event.data.id, location: { directory: dir }, limit: 256_000 })
+            .catch(() => undefined),
+        ]).then(([infoRes, outRes]) => {
+          if (infoRes) {
+            const cached = outRes
+              ? { output: outRes.data.output, size: outRes.data.size, truncated: outRes.data.truncated }
+              : undefined
+            recordShellRun(dir, infoRes.data, cached)
+          }
+          setShellRevision((n) => n + 1)
+        })
+      })
+
+      const unsubDeleted = sdk.event.on("shell.deleted", (event) => {
+        const dir = event.location?.directory ?? activeDirectory()
+        if (!dir) return
+        removeShellRun(dir, event.data.id)
+        setShellRevision((n) => n + 1)
+      })
+
+      onCleanup(() => {
+        unsubCreated()
+        unsubExited()
+        unsubDeleted()
+      })
+    })
 
     createEffect(() => {
       const currentBridge = bridge()
@@ -588,6 +677,9 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
       bumpGitRevision: () => setGitRevision((n) => n + 1),
       shellRevision,
       bumpShellRevision: () => setShellRevision((n) => n + 1),
+      shellRuns,
+      recordShellRun,
+      removeShellRun,
     }
   },
 })

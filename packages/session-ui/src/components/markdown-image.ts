@@ -2,6 +2,8 @@ import { abort } from "@opencode/util/abort"
 import { isLineRangeHash, parsePathLineSuffix } from "@opencode/util/path"
 import type { ReadMarkdownImage } from "../context/markdown"
 
+const IMAGE_SUFFIX_AFTER_EXTENSION = /^(.+\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico))[?#].*$/i
+
 export function localImagePath(source: string) {
   // Marked percent-encodes image sources, so `C:\tmp\chart.png` arrives as `C:%5Ctmp%5Cchart.png`.
   const value = source.trim().replace(/\\|%5c/gi, "/")
@@ -14,12 +16,20 @@ export function localImagePath(source: string) {
 
     if (url.hostname && url.hostname !== "localhost") return
 
-    return decodePath(url.pathname.replace(/^\/([a-z]:\/)/i, "$1"))
+    return normalizeLocalImagePath(url.pathname)
   }
 
   if (/^[a-z][a-z\d+.-]*:/i.test(value) && !/^[a-z]:\//i.test(value)) return
 
-  return decodePath(value)
+  return normalizeLocalImagePath(value)
+}
+
+function normalizeLocalImagePath(value: string) {
+  const decoded = decodePath(value)
+  if (!decoded) return
+  const unslashed = decoded.replace(/^\/([a-z]:\/)/i, "$1")
+  const match = IMAGE_SUFFIX_AFTER_EXTENSION.exec(unslashed)
+  return match ? match[1] : unslashed
 }
 
 /**
