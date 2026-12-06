@@ -19,6 +19,8 @@ await $`bun ./script/copy-icons.ts ${channel}`
 
 await $`bun ./script/copy-metainfo.ts ${channel}`
 
+await $`bun ./script/stage-customizations.ts ${channel}`
+
 const targetDir = getCurrentCli().package.replace("@opencode/", "")
 const built =
   (await exists(path.join(cli, targetDir))) ||

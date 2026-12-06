@@ -93,6 +93,7 @@ const getBase = (appId: string): Configuration => {
       "out/**/*",
       "resources/**/*",
       "!resources/opencode-cli*",
+      "!resources/onethy-customizations*",
       // Keep only the target platform's node-pty prebuild when cross-packaging with --cpu=*.
       ...CLI_BINARIES.filter((item) => item.os !== target.os || item.cpu !== target.cpu).map(
         (item) => `!**/node_modules/@lydell/node-pty-${item.os}-${item.cpu}{,/**/*}`,
@@ -116,7 +117,7 @@ const getBase = (appId: string): Configuration => {
       {
         from: "resources/",
         to: "",
-        filter: ["opencode-cli", "opencode-cli.exe", "opencode-cli.version"],
+        filter: ["opencode-cli", "opencode-cli.exe", "opencode-cli.version", "onethy-customizations.json.gz"],
       },
     ],
     afterPack: async (context) => {
@@ -136,6 +137,14 @@ const getBase = (appId: string): Configuration => {
       const version = path.join(path.dirname(cli), "opencode-cli.version")
 
       if ((await stat(version)).size === 0) throw new Error(`Bundled CLI version must be a non-empty file: ${version}`)
+
+      if (resolveChannel() === "prod" && process.env.ONETHY_SKIP_CUSTOMIZATION_SYNC !== "1") {
+        const bundle = path.join(resources, "onethy-customizations.json.gz")
+        const bundleStat = await stat(bundle)
+        if (!bundleStat.isFile() || bundleStat.size === 0) {
+          throw new Error(`Bundled customizations must be a non-empty file: ${bundle}`)
+        }
+      }
 
       if (context.electronPlatformName !== "win32") return
 

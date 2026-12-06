@@ -8,6 +8,8 @@ if (process.env.OMNICODE_ACTIVE === "1" || process.env.ONETHY_ACTIVE === "1") {
   process.env.OPENCODE_THEME ??= "onethy"
 }
 
+import { existsSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { ensurePluginRuntime } from "@opencode/plugin/runtime"
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
 import { Cause, Effect } from "effect"
@@ -32,6 +34,17 @@ ensurePluginRuntime()
 if (process.env.OPENCODE_SSH_ASKPASS_PORT) {
   const { askpass } = await import("./ssh-askpass")
   process.exit(await Effect.runPromise(askpass.pipe(Effect.provide(NodeServices.layer))))
+}
+
+if (
+  (process.env.OMNICODE_ACTIVE === "1" || process.env.ONETHY_ACTIVE === "1") &&
+  process.env.ONETHY_SKIP_CUSTOMIZATION_SYNC !== "1"
+) {
+  const bundleFile = join(dirname(process.execPath), "onethy-customizations.json.gz")
+  if (existsSync(bundleFile)) {
+    const { OnethyCustomizationsBundle } = await import("@opencode/util/onethy-customizations-bundle")
+    await OnethyCustomizationsBundle.installFromBundle({ bundleFile }).catch(() => undefined)
+  }
 }
 
 const Handlers = Runtime.handlers(Commands, {

@@ -1,6 +1,8 @@
+import { OnethyCustomizationsBundle } from "@opencode/util/onethy-customizations-bundle"
 import { app } from "electron"
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
 import { CHANNEL } from "../constants"
+import { DesktopPaths } from "../paths"
 import { BackgroundServiceState } from "./background-service-state"
 import { cleanStages } from "./cli-stages"
 import { keptStages, serviceVersion, shouldRetryEnsure } from "./cli-version"
@@ -38,7 +40,32 @@ const connect = Effect.fn("BackgroundService.connect")(function* (mode: "initial
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const desktopCli = yield* DesktopCli.Service
+  const desktopPaths = yield* DesktopPaths.resolve
   const runFork = Effect.runForkWith(yield* Effect.context<FileSystem.FileSystem | Path.Path>())
+
+  if (mode === "initial" && process.env.ONETHY_SKIP_CUSTOMIZATION_SYNC !== "1") {
+    const bundleFile = app.isPackaged
+      ? path.join(process.resourcesPath, OnethyCustomizationsBundle.BUNDLE_FILENAME)
+      : path.join(desktopPaths.developmentResourcesRoot, OnethyCustomizationsBundle.BUNDLE_FILENAME)
+
+    const synced = yield* Effect.tryPromise(() =>
+      OnethyCustomizationsBundle.installFromBundle({ bundleFile }),
+    ).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("failed to sync bundled customizations", { error }).pipe(Effect.as(undefined)),
+      ),
+    )
+
+    if (synced && !synced.skipped) {
+      yield* Effect.logInfo("synced bundled customizations", {
+        target: synced.target,
+        version: synced.version,
+        installed: synced.installed,
+        existing: synced.existing,
+        rejected: synced.rejected,
+      })
+    }
+  }
   const isolated = !app.isPackaged && process.env.OPENCODE_DESKTOP_ISOLATED_SERVER === "1"
   const cli = yield* desktopCli.resolve
   const version = serviceVersion({ channel: CHANNEL, isolated, mode, version: cli.version })
