@@ -14,7 +14,7 @@ const version =
   process.env.OPENCODE_DESKTOP_ISOLATED_SERVER === "1" && definedVersion !== undefined
     ? definedVersion
     : isOmni
-      ? `2.2.5 (OnethyCode${commit ? ` ${commit}` : ""})`
+      ? `2.2.6 (OnethyCode${commit ? ` ${commit}` : ""})`
       : (definedVersion ?? "local")
 const channel = typeof OPENCODE_CHANNEL === "string" ? OPENCODE_CHANNEL : "local"
 const artifact = typeof OPENCODE_ARTIFACT === "string" ? OPENCODE_ARTIFACT : "cli"

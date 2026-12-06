@@ -7,7 +7,7 @@ const root = path.resolve(import.meta.dirname, "..")
 const cliDir = path.join(root, "packages", "cli")
 const outRoot = path.join(root, "dist", "ssh-server")
 const rootPkg = (await Bun.file(path.join(root, "package.json")).json()) as { version?: string }
-const version = rootPkg.version ?? "2.2.5"
+const version = rootPkg.version ?? "2.2.6"
 
 const allFlag = process.argv.includes("--all")
 const skipInstall = process.argv.includes("--skip-install")
