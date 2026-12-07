@@ -4,6 +4,7 @@ import { type ServerCtx, useGlobal, useServerCtx } from "@/runtime/server/runtim
 import { useServerSDK } from "@/runtime/server/client"
 import { ServerConnection, useServers } from "@/runtime/server/registry"
 import { useWorkspaceLocation } from "@/workspaces/location"
+import { isNeutralDirectory } from "@/workspaces/neutral"
 import { workspaceSelectionDestination } from "@/workspaces/paths"
 import { useTabs } from "@/shell/tabs/tabs"
 import type { PromptProjectControls, PromptServer } from "./selector"
@@ -20,14 +21,16 @@ export function createComposerProjectControls(props: { draftId: string; worktree
 
   // Every server project, one per directory, marked as used by this client or not; the selector orders them.
   const listed = (ctx: ServerCtx, server?: PromptServer) => {
-    const used = ctx.projects.used()
+    const visible = (project: ReturnType<ServerCtx["projects"]["list"]>[number]) =>
+      project.id !== "global" && !isNeutralDirectory(ctx, project.worktree)
+    const used = ctx.projects.used().filter(visible)
     const ids = new Set(used.map((project) => project.id))
 
     return [
       ...used.map((project) => ({ ...project, used: true, server })),
       ...ctx.projects
         .unique()
-        .filter((project) => !ids.has(project.id))
+        .filter((project) => visible(project) && !ids.has(project.id))
         .map((project) => ({ ...project, used: false, server })),
     ]
   }

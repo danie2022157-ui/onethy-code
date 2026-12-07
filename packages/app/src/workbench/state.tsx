@@ -7,6 +7,7 @@ import { ServerConnection, useServers } from "@/runtime/server/registry"
 import { useLayout } from "@/shell/state/layout"
 import { useTabs } from "@/shell/tabs/tabs"
 import { useOnethyI18n } from "@/runtime/i18n/onethy"
+import { isNeutralDirectory } from "@/workspaces/neutral"
 
 export type ActivityView =
   | "explorer"
@@ -286,7 +287,7 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
       return bridge()?.sessionID()
     })
 
-    const activeDirectory = createMemo(() => {
+    const candidateDirectory = () => {
       const route = layout.route()
       const ctx = activeServerCtx()
 
@@ -300,16 +301,16 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
         if (draftTab && draftTab.type === "draft" && draftTab.directory) return draftTab.directory
       }
 
-      const bridged = bridge()?.directory()
-      if (bridged) return bridged
+      return bridge()?.directory() || layout.home.selection().directory
+    }
 
-      const homeSel = layout.home.selection()
-      if (homeSel.directory) return homeSel.directory
+    const activeDirectory = createMemo(() => {
+      const ctx = activeServerCtx()
+      const dir = candidateDirectory()
 
-      const lastProject = ctx?.projects.last() ?? ctx?.projects.list()[0]
-      if (lastProject?.worktree) return lastProject.worktree
+      if (!dir || isNeutralDirectory(ctx, dir)) return undefined
 
-      return ctx?.data.location.default().directory
+      return dir
     })
 
     const activeLocation = createMemo(() => {

@@ -137,7 +137,32 @@ export function NewSessionView(props: {
             <div class="flex flex-col gap-3">
               <div data-slot="new-session-composer" class="flex flex-col">
                 {/* Signature Agents Window attached Context Strip atop the Composer */}
-                <Show when={props.project.selected()}>
+                <Show
+                  when={props.project.selected()}
+                  fallback={
+                    <div class="flex items-end ps-2">
+                      <div data-slot="agents-context-strip">
+                        <span data-slot="agents-context-chip" class="cursor-default">
+                          <LaptopDeviceIcon size={13} class="text-v2-icon-icon-muted" />
+                          <span>{tr("This Computer", "Este Computador")}</span>
+                        </span>
+
+                        <button
+                          type="button"
+                          data-slot="agents-context-chip"
+                          data-action="prompt-project-strip"
+                          onClick={() => location()}
+                          title={tr("Select or open a project folder", "Selecionar ou abrir uma pasta de projeto")}
+                        >
+                          <ExplorerIcon size={13} class="text-v2-icon-icon-muted" />
+                          <span class="max-w-[200px] truncate text-v2-text-text-muted">
+                            {tr("No project (Free chat)", "Sem projeto (Chat livre)")}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  }
+                >
                   {(project) => (
                     <div class="flex items-end ps-2">
                       <div data-slot="agents-context-strip">

@@ -37,11 +37,18 @@ export type ToolImageAttachment = {
   readonly name?: string
 }
 
+function hasInlineMediaPayload(uri: string) {
+  if (!uri.startsWith("data:")) return true
+  const comma = uri.indexOf(",")
+
+  return comma !== -1 && uri.slice(comma + 1).trim().length > 0
+}
+
 export function currentToolImages(tool: SessionMessageAssistantTool): ToolImageAttachment[] {
   if (tool.state.status !== "completed") return []
 
   const contentImages = tool.state.content.flatMap((item): ToolImageAttachment[] =>
-    item.type === "file" && item.mime.startsWith("image/")
+    item.type === "file" && item.mime.startsWith("image/") && hasInlineMediaPayload(item.uri)
       ? [{ uri: item.uri, mime: item.mime, ...(item.name ? { name: item.name } : {}) }]
       : [],
   )

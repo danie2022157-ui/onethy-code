@@ -127,4 +127,27 @@ describe("current content default open", () => {
     }
     expect(currentToolImages(withMetadata)).toEqual([{ localPath: "C:/tmp/shot.png", mime: "image/png" }])
   })
+
+  test("filters empty data URIs while keeping valid inline base64 and media refs", () => {
+    const toolResult: SessionMessageAssistantTool = {
+      type: "tool",
+      id: "tool_gen_img",
+      name: "generate_image",
+      state: {
+        status: "completed",
+        input: { prompt: "portrait" },
+        content: [
+          { type: "file", uri: "data:image/jpeg;base64,", mime: "image/jpeg", name: "empty.jpg" },
+          { type: "file", uri: "data:image/jpeg;base64,/9j/4AAQ", mime: "image/jpeg", name: "generated-1.png" },
+          { type: "file", uri: `media:${"a".repeat(64)}`, mime: "image/png", name: "generated-2.png" },
+        ],
+        metadata: {},
+      },
+      time: { created: 1, completed: 2 },
+    }
+    expect(currentToolImages(toolResult)).toEqual([
+      { uri: "data:image/jpeg;base64,/9j/4AAQ", mime: "image/jpeg", name: "generated-1.png" },
+      { uri: `media:${"a".repeat(64)}`, mime: "image/png", name: "generated-2.png" },
+    ])
+  })
 })

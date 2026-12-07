@@ -24,6 +24,7 @@ import { sessionTitle } from "@/session/title"
 import { sessionTreeIDs } from "@/session/requests/session-request-tree"
 import { notifySessionTabsRemoved } from "@/shell/titlebar/session-events"
 import { showToast } from "@/shell/notifications/toast"
+import { isNeutralDirectory } from "@/workspaces/neutral"
 import { pathKey } from "@/workspaces/path-key"
 import { useDirectoryPicker } from "@/workspaces/selection/picker"
 import { useWorkbench } from "@/workbench/state"
@@ -431,7 +432,7 @@ export function AgentsSidebar() {
     for (const proj of [...(ctx?.projects.used() ?? []), ...(ctx?.projects.unique() ?? [])]) {
       const dir = proj.worktree
 
-      if (!dir || proj.id === "global") continue
+      if (!dir || proj.id === "global" || isNeutralDirectory(ctx, dir)) continue
       const k = pathKey(dir)
 
       if (agentsWindow.isProjectHidden(k)) continue
@@ -458,8 +459,10 @@ export function AgentsSidebar() {
 
       const dir = session.location.directory
 
-      if (!dir) continue
+      if (!dir || isNeutralDirectory(ctx, dir)) continue
       const proj = ctx?.projects.forDirectory(dir)
+
+      if (proj?.id === "global") continue
       const groupDir = proj?.worktree ?? dir
       const k = pathKey(groupDir)
 
@@ -547,7 +550,7 @@ export function AgentsSidebar() {
 
   const startNewSession = async (directory?: string) => {
     const conn = workbench.activeServer() ?? servers.visible[0] ?? servers.list[0]
-    const dir = directory ?? workbench.activeDirectory() ?? workbench.activeServerCtx()?.data.location.default().directory
+    const dir = directory ?? workbench.activeServerCtx()?.data.location.default().directory
 
     if (!conn || !dir) {
       navigate("/")
@@ -565,7 +568,7 @@ export function AgentsSidebar() {
     if (!conn || !ctx) return
     ctx.data.session.remember(session)
     void ctx.data.session.message.sync(session.id).catch(() => undefined)
-    ctx.projects.touch(session.location.directory)
+    if (!isNeutralDirectory(ctx, session.location.directory)) ctx.projects.touch(session.location.directory)
     const tab = tabs.addSessionTab({ server: ServerConnection.key(conn), sessionId: session.id })
     tabs.select(tab)
   }

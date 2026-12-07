@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { mkdirSync, rmSync } from "node:fs"
 import { enableCompileCache } from "node:module"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
 import path from "node:path"
 import { app } from "electron"
 import { debugBuild, memoryLogInterval } from "@opencode/gui-plugins/debug/options"
@@ -16,10 +16,6 @@ const jsCallStackFeature = "DocumentPolicyIncludeJSCallStacksInCrashReports"
 // take effect before ready, the single-instance lock is scoped to userData, and the early window
 // needs userData to find the persisted window list and state.
 export function configureApplication() {
-  try {
-    process.chdir(homedir())
-  } catch {}
-
   process.env.OMNICODE_ACTIVE ??= "1"
   process.env.ONETHY_ACTIVE ??= "1"
   process.env.ONETHY_ANTIGRAVITY_AUTH ??= "1"
@@ -57,6 +53,14 @@ export function configureApplication() {
 
     if (testOnboarding) app.setPath("documents", path.join(testRoot, "documents"))
   }
+
+  // Isolate the process CWD in a neutral scratch directory rather than the user's OS home folder.
+  const scratchDir = path.join(app.getPath("userData"), "scratch")
+  mkdirSync(scratchDir, { recursive: true })
+  process.env.ONETHY_SCRATCH_DIR = scratchDir
+  try {
+    process.chdir(scratchDir)
+  } catch {}
 
   // V8 bytecode for the main bundle survives between launches, like the renderer's code cache.
   enableCompileCache(path.join(app.getPath("userData"), "compile-cache"))

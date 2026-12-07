@@ -81,10 +81,12 @@ export type CreateDataInput = {
   /** Receives failed event-driven reads. Explicit reads still reject to their caller. */
   readonly onError?: (error: unknown) => void
   /**
-   * Drops the payload of inline `data:` files in tool results before they enter the store. For clients that never
-   * render tool-result files: a session full of screenshots otherwise keeps hundreds of MB of base64 alive.
+   * Drops the payload of inline `data:` files in tool results before they enter the store. Pass a predicate to
+   * keep specific inline files (such as generated images) while still stripping heavy non-rendered payloads.
    */
-  readonly omitToolFileData?: boolean
+  readonly omitToolFileData?:
+    | boolean
+    | ((tool: string, item: Extract<ToolContent, { readonly type: "file" }>) => boolean)
 }
 
 const messagePageLimit = 20
@@ -171,21 +173,29 @@ function optimisticFiles(files: SessionPromptInput["files"]) {
   return items?.length ? items : undefined
 }
 
+type OmitToolFilePredicate = (tool: string, item: Extract<ToolContent, { readonly type: "file" }>) => boolean
+
 // Keeps an empty `data:<mime>;base64,` URI so the item still says what it was. It is built from `mime` because any
 // slice of the original URI is a V8 sliced string that keeps the whole payload alive.
-function omitFileData(content: [ToolContent, ...ToolContent[]]): [ToolContent, ...ToolContent[]] {
+function omitFileData(
+  tool: string,
+  content: [ToolContent, ...ToolContent[]],
+  shouldOmit: OmitToolFilePredicate,
+): [ToolContent, ...ToolContent[]] {
   const omit = (item: ToolContent): ToolContent =>
-    item.type === "file" && item.uri.startsWith("data:") ? { ...item, uri: `data:${item.mime};base64,` } : item
+    item.type === "file" && item.uri.startsWith("data:") && shouldOmit(tool, item)
+      ? { ...item, uri: `data:${item.mime};base64,` }
+      : item
   return [omit(content[0]), ...content.slice(1).map(omit)]
 }
 
-function omitMessageFileData(message: SessionMessageInfo): SessionMessageInfo {
+function omitMessageFileData(message: SessionMessageInfo, shouldOmit: OmitToolFilePredicate): SessionMessageInfo {
   if (message.type !== "assistant") return message
   return {
     ...message,
     content: message.content.map((part) =>
       part.type === "tool" && "content" in part.state && part.state.content
-        ? { ...part, state: { ...part.state, content: omitFileData(part.state.content) } }
+        ? { ...part, state: { ...part.state, content: omitFileData(part.name, part.state.content, shouldOmit) } }
         : part,
     ),
   }
@@ -338,7 +348,14 @@ export function createData(config: CreateDataInput) {
     Object.values(store.session.info).toSorted((a, b) => b.time.updated - a.time.updated),
   )
   const messageIndex = new Map<string, Map<string, number>>()
-  const stored = (message: SessionMessageInfo) => (config.omitToolFileData ? omitMessageFileData(message) : message)
+  const shouldOmitToolFile: OmitToolFilePredicate | undefined =
+    typeof config.omitToolFileData === "function"
+      ? config.omitToolFileData
+      : config.omitToolFileData
+        ? () => true
+        : undefined
+  const stored = (message: SessionMessageInfo) =>
+    shouldOmitToolFile ? omitMessageFileData(message, shouldOmitToolFile) : message
   const sync = createSync()
   let activeUpdates: Map<string, DataSessionStatus | undefined> | undefined
   const pendingUpdates = new Map<string, Map<string, SessionInboxInfo | SessionInbox.Delivery | undefined>>()
@@ -1085,7 +1102,9 @@ export function createData(config: CreateDataInput) {
             status: "completed",
             input: tool.state.input,
             metadata: event.data.metadata,
-            content: config.omitToolFileData ? omitFileData(event.data.content) : [...event.data.content],
+            content: shouldOmitToolFile
+              ? omitFileData(tool.name, event.data.content, shouldOmitToolFile)
+              : [...event.data.content],
           }
           tool.executed = event.data.executed || tool.executed === true
           if (event.data.native) tool.native = { ...tool.native, ...event.data.native }
@@ -1101,7 +1120,9 @@ export function createData(config: CreateDataInput) {
             input: typeof tool.state.input === "string" ? {} : tool.state.input,
             metadata: event.data.metadata,
             content:
-              config.omitToolFileData && event.data.content ? omitFileData(event.data.content) : event.data.content,
+              shouldOmitToolFile && event.data.content
+                ? omitFileData(tool.name, event.data.content, shouldOmitToolFile)
+                : event.data.content,
           }
           tool.executed = event.data.executed || tool.executed === true
           if (event.data.native) tool.native = { ...tool.native, ...event.data.native }

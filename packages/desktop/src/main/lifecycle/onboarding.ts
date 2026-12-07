@@ -1,10 +1,8 @@
-import { app } from "electron"
 import { Effect, FileSystem, Option, Path } from "effect"
 import { scoped } from "../native/logging"
 import { hasExistingAppState } from "../storage/install-state"
 import { FIRST_LAUNCH_ONBOARDING_COMPLETE_KEY } from "../storage/keys"
 import { getStore } from "../storage/store"
-import { nativeT } from "../native/translations"
 
 export const initializeFirstLaunchOnboarding = Effect.fn("Onboarding.initialize")(function* (userDataPath: string) {
   const store = getStore()
@@ -39,27 +37,15 @@ export const isFirstLaunchOnboardingPending = Effect.fn("Onboarding.isPending")(
   return pending
 })
 
-export const finishFirstLaunchOnboarding = Effect.fn("Onboarding.finish")(function* (createDefaultProject: boolean) {
+export const finishFirstLaunchOnboarding = Effect.fn("Onboarding.finish")(function* (_createDefaultProject: boolean) {
   if (!(yield* isFirstLaunchOnboardingPending())) {
     yield* scoped("onboarding", Effect.logInfo("first launch onboarding already completed"))
 
     return null
   }
 
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-
-  const defaultProject = createDefaultProject
-    ? path.join(app.getPath("documents"), nativeT("desktop.onboarding.defaultProject"))
-    : null
-
-  if (defaultProject) yield* fs.makeDirectory(defaultProject, { recursive: true })
-
   getStore().set(FIRST_LAUNCH_ONBOARDING_COMPLETE_KEY, true)
-  yield* scoped(
-    "onboarding",
-    Effect.logInfo("first launch onboarding completed", { createDefaultProject, defaultProject }),
-  )
+  yield* scoped("onboarding", Effect.logInfo("first launch onboarding completed", { defaultProject: null }))
 
-  return defaultProject
+  return null
 })

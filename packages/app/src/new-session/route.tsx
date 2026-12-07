@@ -36,12 +36,7 @@ export function HomeChatRoute() {
 
     const serverKey = ServerConnection.key(conn)
     const ctx = global.ensureServerCtx(conn)
-    const directory =
-      workbench.activeDirectory() ||
-      ctx.projects.last()?.worktree ||
-      ctx.projects.used()[0]?.worktree ||
-      ctx.projects.list()[0]?.worktree ||
-      ctx.data.location.default().directory
+    const directory = ctx.data.location.default().directory
 
     if (!directory) {
       if (ctx.sdk.connection.status() === "connected" && !syncedLocation.has(serverKey)) {

@@ -6,6 +6,7 @@ import type {
   SessionMessageInfo,
 } from "@opencode/client/promise"
 import { createStore } from "solid-js/store"
+import { timelinePresets } from "./detail"
 import {
   createTimelineProjection,
   reasoningHeading,
@@ -382,6 +383,86 @@ describe("createTimelineProjection", () => {
       "assistant-1",
       "assistant-2",
     ])
+  })
+
+  test("renders completed generate_image tools with inline images as standalone rows across presets", () => {
+    const compact = timelinePresets.find((preset) => preset.id === "compact")!.value
+    const textOnly = timelinePresets.find((preset) => preset.id === "text-only")!.value
+
+    const completed: SessionMessageInfo[] = [
+      { id: "user-1", type: "user", text: "draw", time: { created: 1 } },
+      {
+        id: "assistant-1",
+        type: "assistant",
+        agent: "build",
+        model: { id: "model", providerID: "provider" },
+        content: [
+          {
+            type: "tool",
+            id: "call_img",
+            name: "generate_image",
+            state: {
+              status: "completed",
+              input: { prompt: "portrait" },
+              content: [{ type: "file", uri: "data:image/jpeg;base64,/9j/4AAQ", mime: "image/jpeg", name: "generated-1.png" }],
+              metadata: {},
+            },
+            time: { created: 2, completed: 3 },
+          },
+        ],
+        time: { created: 2, completed: 3 },
+      },
+    ]
+
+    for (const detail of [undefined, compact, textOnly]) {
+      const result = createTimelineProjection({
+        sessionMessages: completed,
+        status: { type: "idle" },
+        reasoningMode: "full",
+        timelineDetail: detail,
+      })
+      const assistantRows = result.rows.filter(
+        (row): row is TimelineRow.AssistantPart => row._tag === "AssistantPart",
+      )
+      expect(assistantRows).toHaveLength(1)
+      expect(assistantRows[0].group).toEqual({
+        type: "part",
+        key: "part:assistant-1:call_img",
+        ref: { messageID: "assistant-1", partID: "call_img" },
+      })
+    }
+
+    const running: SessionMessageInfo[] = [
+      { id: "user-1", type: "user", text: "draw", time: { created: 1 } },
+      {
+        id: "assistant-1",
+        type: "assistant",
+        agent: "build",
+        model: { id: "model", providerID: "provider" },
+        content: [
+          {
+            type: "tool",
+            id: "call_img",
+            name: "generate_image",
+            state: { status: "running", input: { prompt: "portrait" }, metadata: {} },
+            time: { created: 2 },
+          },
+        ],
+        time: { created: 2 },
+      },
+    ]
+
+    const runningResult = createTimelineProjection({
+      sessionMessages: running,
+      status: { type: "busy" },
+      reasoningMode: "full",
+      timelineDetail: compact,
+    })
+    const runningRows = runningResult.rows.filter(
+      (row): row is TimelineRow.AssistantPart => row._tag === "AssistantPart",
+    )
+    expect(runningRows).toHaveLength(1)
+    expect(runningRows[0].group.type).toBe("context")
   })
 })
 

@@ -37,7 +37,7 @@ export function AuxFileEditorTab(props: { path: string; line?: number }) {
 
   const loadFile = async () => {
     const ctx = workbench.activeServerCtx()
-    const loc = workbench.activeLocation() ?? ctx?.data.location.default()
+    const loc = workbench.activeLocation()
 
     if (!ctx || !loc) return
     const gen = ++readGen
@@ -94,7 +94,7 @@ export function AuxFileEditorTab(props: { path: string; line?: number }) {
 
   const saveFile = async () => {
     const ctx = workbench.activeServerCtx()
-    const loc = workbench.activeLocation() ?? ctx?.data.location.default()
+    const loc = workbench.activeLocation()
 
     if (!ctx || !loc || state.saving) return
     setState("saving", true)

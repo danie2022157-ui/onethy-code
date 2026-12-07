@@ -3,7 +3,9 @@ export * as Project from "./project.js"
 import { Cache, Context, Duration, Effect, Layer, Schedule, Schema, Scope } from "effect"
 import { ChildProcess } from "effect/process"
 import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm"
+import os from "node:os"
 import path from "path"
+import { paths } from "@opencode/util/omnicode"
 import { AbsolutePath } from "./schema.js"
 import { Bus } from "./bus.js"
 import { Database } from "./database/database.js"
@@ -65,6 +67,23 @@ export const root = Effect.fn("Project.root")(
 
 const ACTIVATE_INTERVAL = 60_000
 const SWEEP_INTERVAL = Duration.hours(1)
+
+export function scratchDirectory() {
+  const configured = process.env.ONETHY_SCRATCH_DIR?.trim()
+  if (configured) return path.resolve(configured)
+  return path.join(paths({ platform: process.platform, home: os.homedir(), env: process.env }).data, "scratch")
+}
+
+function normalizePathForComparison(target: string) {
+  const resolved = path.resolve(target)
+  const root = path.parse(resolved).root
+  const trimmed = resolved.length > root.length ? resolved.replace(/[/\\]+$/, "") : resolved
+  return process.platform === "win32" ? trimmed.toLowerCase() : trimmed
+}
+
+function isScratchDirectory(directory: string) {
+  return normalizePathForComparison(directory) === normalizePathForComparison(scratchDirectory())
+}
 
 export interface ListInput {
   /** Includes archived Projects when true. */
@@ -408,6 +427,14 @@ const layer = Layer.effect(
     const resolve = Effect.fn("Project.resolve")(function* (input: AbsolutePath, options?: ResolveOptions) {
       const save = (project: Resolved) => (options?.persist === false ? Effect.succeed(project) : persist(project))
       const directory = AbsolutePath.make(yield* fs.resolve(input))
+      if (isScratchDirectory(directory)) {
+        return yield* save({
+          id: ID.global,
+          directory,
+          canonical: directory,
+          vcs: undefined,
+        })
+      }
       const native = yield* fs.up({ targets: [".git", ".hg"], start: directory, mode: "first" }).pipe(
         Effect.map((matches) => matches[0]),
         Effect.orElseSucceed(() => undefined),

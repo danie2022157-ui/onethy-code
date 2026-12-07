@@ -204,8 +204,9 @@ function createServerController(
     },
     connection: sdk.connection,
     directory: "",
-    // The timeline shows tool output as text only, so screenshots in tool results never need their bytes here.
-    omitToolFileData: true,
+    // Keep inline tool-result images for non-read tools so generated images and screenshots render in the timeline;
+    // `read` loads images from disk via path, and non-image tool files (such as PDFs) are never rendered inline.
+    omitToolFileData: (tool, item) => tool === "read" || !item.mime.startsWith("image/"),
     onError(error) {
       showToast({
         variant: "error",
@@ -336,12 +337,17 @@ function createServerController(
       add,
       forDirectory,
       forSession: (session: SessionInfo): Project | undefined => projectForSession(session, list()),
-      last: () => list().find((project) => project.id === projects.last()),
+      last: () => {
+        const id = projects.last()
+        if (!id || id === "global") return undefined
+
+        return list().find((project) => project.id === id)
+      },
       // Marks the project of a directory as used from this client, and as the last one.
       touch(directory: string) {
         const id = forDirectory(directory)?.id
 
-        if (id) projects.touch(id)
+        if (id && id !== "global") projects.touch(id)
       },
       // Removes a project from this client's used projects until it is used again; the server keeps it.
       hide(project: Pick<Project, "worktree">) {

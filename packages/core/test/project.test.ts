@@ -836,3 +836,40 @@ describe("Project.resolve", () => {
     }),
   )
 })
+
+describe("Project.resolve scratch directory", () => {
+  it.live("resolves scratch directory as global project without creating a directory project row", () =>
+    Effect.gen(function* () {
+      const tmp = yield* Effect.acquireRelease(
+        Effect.promise(() => tmpdir()),
+        (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
+      )
+      const previous = process.env.ONETHY_SCRATCH_DIR
+      process.env.ONETHY_SCRATCH_DIR = tmp.path
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          if (previous === undefined) {
+            delete process.env.ONETHY_SCRATCH_DIR
+            return
+          }
+          process.env.ONETHY_SCRATCH_DIR = previous
+        }),
+      )
+
+      const project = yield* Project.Service
+      const resolvedUnpersisted = yield* project.resolve(abs(tmp.path), { persist: false })
+      expect(resolvedUnpersisted).toMatchObject({
+        id: Project.ID.global,
+        vcs: undefined,
+      })
+      expect((yield* project.list()).map((item) => item.id)).toEqual([])
+
+      const resolved = yield* project.resolve(abs(tmp.path))
+      expect(resolved).toMatchObject({
+        id: Project.ID.global,
+        vcs: undefined,
+      })
+      expect((yield* project.list()).map((item) => item.id)).toEqual([Project.ID.global])
+    }),
+  )
+})

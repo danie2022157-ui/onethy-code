@@ -2847,17 +2847,17 @@ ToolRegistry.register({
 ToolRegistry.register({
   name: "image_generation",
   render(props) {
-    if (props.status === "completed" && (props.images?.length ?? 0) > 0) return null
-
     return (
-      <BasicTool
-        {...props}
-        icon="glasses"
-        trigger={{
-          title: "Image generation",
-        }}
-        hideDetails
-      />
+      <Show when={!(props.status === "completed" && (props.images?.length ?? 0) > 0)}>
+        <BasicTool
+          {...props}
+          icon="glasses"
+          trigger={{
+            title: "Image generation",
+          }}
+          hideDetails
+        />
+      </Show>
     )
   },
 })
@@ -2865,18 +2865,18 @@ ToolRegistry.register({
 ToolRegistry.register({
   name: "generate_image",
   render(props) {
-    if (props.status === "completed" && (props.images?.length ?? 0) > 0) return null
-
     return (
-      <BasicTool
-        {...props}
-        icon="glasses"
-        trigger={{
-          title: "Image generation",
-          subtitle: toolInput(props.input).prompt,
-        }}
-        hideDetails
-      />
+      <Show when={!(props.status === "completed" && (props.images?.length ?? 0) > 0)}>
+        <BasicTool
+          {...props}
+          icon="glasses"
+          trigger={{
+            title: "Image generation",
+            subtitle: toolInput(props.input).prompt,
+          }}
+          hideDetails
+        />
+      </Show>
     )
   },
 })

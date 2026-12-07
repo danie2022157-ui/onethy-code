@@ -330,6 +330,111 @@ test("omits inline tool-result file payloads from read and live tool results whe
   }
 })
 
+test("selectively retains tool-result images when omitToolFileData uses a predicate", async () => {
+  const generated = "data:image/jpeg;base64,/9j/4AAQSkZJRg=="
+  const screenshot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=="
+  const listeners = new Set<Parameters<CreateDataInput["event"]["listen"]>[0]>()
+  const tool = (id: string, name: string, state: object) => ({
+    type: "tool",
+    id,
+    name,
+    time: { created: 1, ran: 1 },
+    state,
+  })
+  const api = OpenCode.make({
+    baseUrl: "http://opencode.local",
+    fetch: async () =>
+      Response.json({
+        data: [
+          {
+            id: "msg_assistant",
+            type: "assistant",
+            agent: "build",
+            model: { id: "model", providerID: "provider" },
+            time: { created: 1, completed: 2 },
+            content: [
+              tool("call_read", "read", {
+                status: "completed",
+                input: { path: "photo.png" },
+                metadata: {},
+                content: [{ type: "file", uri: screenshot, mime: "image/png", name: "photo.png" }],
+              }),
+              tool("call_gen_sync", "generate_image", {
+                status: "completed",
+                input: { prompt: "portrait" },
+                metadata: {},
+                content: [
+                  { type: "file", uri: generated, mime: "image/jpeg", name: "generated-1.png" },
+                  { type: "file", uri: "data:application/pdf;base64,JVBERi0xLjQ=", mime: "application/pdf", name: "report.pdf" },
+                ],
+              }),
+              tool("call_gen_live", "generate_image", { status: "running", input: { prompt: "landscape" }, metadata: {} }),
+            ],
+          },
+        ],
+        cursor: {},
+      }),
+  })
+  const setup = createRoot((dispose) => ({
+    data: createData({
+      api: () => api,
+      directory: "/project",
+      omitToolFileData: (name, item) => name === "read" || !item.mime.startsWith("image/"),
+      event: {
+        on: () => () => {},
+        listen(handler) {
+          listeners.add(handler)
+          return () => listeners.delete(handler)
+        },
+      },
+    }),
+    dispose,
+  }))
+  try {
+    await setup.data.session.message.sync("ses_refresh")
+    const success: OpenCodeEvent = {
+      id: "evt_success",
+      created: 2,
+      type: "session.tool.success",
+      durable: { aggregateID: "ses_refresh", seq: 1, version: 2 },
+      data: {
+        sessionID: "ses_refresh",
+        assistantMessageID: "msg_assistant",
+        id: "call_gen_live",
+        executed: true,
+        content: [{ type: "file", uri: generated, mime: "image/jpeg", name: "generated-live.png" }],
+      },
+    }
+    listeners.forEach((listener) => listener({ name: success.type, details: success }))
+
+    expect(setup.data.session.message.get("ses_refresh", "msg_assistant")).toMatchObject({
+      content: [
+        {
+          state: {
+            content: [{ type: "file", uri: "data:image/png;base64,", mime: "image/png", name: "photo.png" }],
+          },
+        },
+        {
+          state: {
+            content: [
+              { type: "file", uri: generated, mime: "image/jpeg", name: "generated-1.png" },
+              { type: "file", uri: "data:application/pdf;base64,", mime: "application/pdf", name: "report.pdf" },
+            ],
+          },
+        },
+        {
+          state: {
+            status: "completed",
+            content: [{ type: "file", uri: generated, mime: "image/jpeg", name: "generated-live.png" }],
+          },
+        },
+      ],
+    })
+  } finally {
+    setup.dispose()
+  }
+})
+
 test("refreshes a loaded session's execution start when it starts running", async () => {
   const listeners = new Set<Parameters<CreateDataInput["event"]["listen"]>[0]>()
   const api = OpenCode.make({

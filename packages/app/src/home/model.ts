@@ -5,6 +5,7 @@ import { useTabs } from "@/shell/tabs/tabs"
 import { toggleHomeProjectSelection } from "@/shell/layout/helpers"
 import { createEffect, createMemo, startTransition } from "solid-js"
 import type { SessionInfo } from "@opencode/client/promise"
+import { isNeutralDirectory } from "@/workspaces/neutral"
 import { pathKey } from "@/workspaces/path-key"
 import { addProjects } from "./projects/add"
 
@@ -22,10 +23,16 @@ export function createHomeController() {
   const focusedServerCtx = useServerCtx(focusedServer)
   const focusedSync = () => focusedServerCtx()?.sync
   // Home lists the server's projects this client has used.
-  const projects = createMemo(() => focusedServerCtx()?.projects.used() ?? [])
+  const projects = createMemo(() => {
+    const ctx = focusedServerCtx()
+
+    return (ctx?.projects.used() ?? []).filter(
+      (project) => project.id !== "global" && !isNeutralDirectory(ctx, project.worktree),
+    )
+  })
   const selectedProject = createMemo(() => projects().find((project) => project.worktree === selection().directory))
 
-  const newSessionProject = createMemo(() => selectedProject() ?? focusedServerCtx()?.projects.last() ?? projects()[0])
+  const newSessionProject = createMemo(() => selectedProject())
 
   createEffect(() => {
     const list = servers.visible

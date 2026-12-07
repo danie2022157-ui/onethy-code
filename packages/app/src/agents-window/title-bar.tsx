@@ -18,6 +18,7 @@ import { useSettingsDialog } from "@/settings/command"
 import { applyPath, backPath, forwardPath, type HistoryLocation } from "@/shell/titlebar/history"
 import { WindowsAppMenu } from "@/shell/titlebar/windows-menu"
 import { showToast } from "@/shell/notifications/toast"
+import { isNeutralDirectory } from "@/workspaces/neutral"
 import { pathKey } from "@/workspaces/path-key"
 import { useDirectoryPicker } from "@/workspaces/selection/picker"
 import { useWorkbench } from "@/workbench/state"
@@ -136,7 +137,7 @@ export function AgentsTitleBar() {
       category: tr("Session", "Sessão"),
       onSelect: () => {
         const conn = workbench.activeServer() ?? servers.visible[0] ?? servers.list[0]
-        const dir = workbench.activeDirectory() ?? workbench.activeServerCtx()?.data.location.default().directory
+        const dir = workbench.activeServerCtx()?.data.location.default().directory
 
         if (!conn || !dir) {
           navigate("/")
@@ -158,7 +159,13 @@ export function AgentsTitleBar() {
     return getFilename(dir) || dir
   })
 
-  const projects = createMemo(() => workbench.activeServerCtx()?.projects.list() ?? [])
+  const projects = createMemo(() => {
+    const ctx = workbench.activeServerCtx()
+
+    return (ctx?.projects.list() ?? []).filter(
+      (project) => project.id !== "global" && !isNeutralDirectory(ctx, project.worktree),
+    )
+  })
 
   const connectionStatus = createMemo(() => {
     const conn = workbench.activeServer()
@@ -209,6 +216,28 @@ export function AgentsTitleBar() {
     workbench.activeServerCtx()?.projects.touch(worktree)
     layout.home.setSelection({ server: key, directory: worktree })
     void tabs.newDraft({ server: key, directory: worktree }, "")
+  }
+
+  const detachProject = () => {
+    const conn = workbench.activeServer() ?? servers.visible[0] ?? servers.list[0]
+
+    if (!conn) {
+      navigate("/")
+
+      return
+    }
+
+    const key = ServerConnection.key(conn)
+    layout.home.setSelection({ server: key, directory: undefined })
+    const dir = workbench.activeServerCtx()?.data.location.default().directory
+
+    if (!dir) {
+      navigate("/")
+
+      return
+    }
+
+    void tabs.newDraft({ server: key, directory: dir }, "")
   }
 
   const openFolderPicker = async () => {
@@ -387,6 +416,12 @@ export function AgentsTitleBar() {
             </Menu.Trigger>
             <Menu.Portal>
               <Menu.Content style={{ "min-width": "240px" }}>
+                <Menu.Item onSelect={detachProject}>
+                  <span class="inline-flex items-center gap-2">
+                    <OnethyLogoMark size={13} class="text-v2-icon-icon-muted" />
+                    <span>{tr("No project (Free chat)", "Sem projeto (Chat livre)")}</span>
+                  </span>
+                </Menu.Item>
                 <Menu.Item onSelect={() => void openFolderPicker()}>
                   <span class="inline-flex items-center gap-2">
                     <ExplorerIcon size={13} class="text-v2-icon-icon-accent" />

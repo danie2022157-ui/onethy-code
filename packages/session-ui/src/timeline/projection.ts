@@ -14,6 +14,7 @@ import {
   currentToolFailed,
   currentToolGroupedRead,
   currentToolHasLoadedFiles,
+  currentToolImages,
 } from "../message/current-tool-state"
 import { TimelineRow, type PartGroup, type PartRef, type TimelineRowMap } from "./timeline-row"
 import { timelineCategory, timelineNoticePlacement, timelineNoticeRequired, type TimelineDetail } from "./detail"
@@ -950,6 +951,10 @@ function groupPartKey(ref: PartRef) {
   return `${ref.messageID}:${ref.partID}`
 }
 
+function hasInlineToolImages(content: Extract<Content, { type: "tool" }>) {
+  return content.name !== "read" && currentToolImages(content).length > 0
+}
+
 function renderable(content: Content, showReasoning: boolean, detail?: TimelineDetail) {
   if (content.type === "text") return !!content.text.trim()
 
@@ -961,6 +966,8 @@ function renderable(content: Content, showReasoning: boolean, detail?: TimelineD
   if (content.name === "todowrite") return false
 
   if (content.name === "question") return content.state.status !== "streaming" && content.state.status !== "running"
+
+  if (hasInlineToolImages(content)) return true
 
   if (detail && detail[timelineCategory(content)!].placement === "hidden") return false
 
@@ -1056,6 +1063,8 @@ function toolGroupType(
   hasContextGroup: boolean,
   detail?: TimelineDetail,
 ) {
+  if (hasInlineToolImages(content)) return undefined
+
   if (detail) {
     if (content.name === "question" && !currentToolFailed(content)) return undefined
     const category = timelineCategory(content)!

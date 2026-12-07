@@ -95,6 +95,7 @@ describe("new session project selection", () => {
         "hailmary:local-unused",
         "apollo:apollo-unused",
       ])
+      expect(controller.selected()).toBeUndefined()
       dispose()
     })
   })
