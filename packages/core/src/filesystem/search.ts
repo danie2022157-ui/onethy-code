@@ -22,6 +22,9 @@ export interface Options {
 export class Service extends Context.Service<Service, Interface>()("@opencode/FileSystem/Search") {}
 
 const REFRESH_INTERVAL = Duration.toMillis("10 seconds")
+const HOME_REFRESH_INTERVAL = Duration.toMillis("5 minutes")
+const RIPGREP_INITIAL_WAIT = Duration.seconds(3)
+const RIPGREP_SCAN_TIMEOUT = Duration.seconds(15)
 type Prepared = ReturnType<typeof fuzzysort.prepare>
 
 function emptyIndex() {
@@ -65,28 +68,33 @@ const ripgrepLayer = Layer.effect(
       const next = emptyIndex()
       const previous = index
       if (!initialized) index = next
-      yield* ripgrep.find({
-        cwd: location.directory,
-        pattern: "*",
-        limit: location.vcs && !home ? Number.MAX_SAFE_INTEGER : 100_000,
-        exclude: home ? [...Protected.names()].map((name) => `${name}/**`) : undefined,
-        onEntry: (entry) =>
-          Effect.sync(() => {
-            next.files.set(entry.path, previous.files.get(entry.path) ?? fuzzysort.prepare(entry.path))
-            const parts = entry.path.split("/")
-            parts.slice(0, -1).forEach((_, offset) => {
-              const directory = parts.slice(0, offset + 1).join("/") + path.sep
-              if (!next.directories.has(directory))
-                next.directories.set(directory, previous.directories.get(directory) ?? fuzzysort.prepare(directory))
-            })
-          }),
-      })
+      yield* ripgrep
+        .find({
+          cwd: location.directory,
+          pattern: "*",
+          limit: location.vcs && !home ? Number.MAX_SAFE_INTEGER : 100_000,
+          exclude: home ? [...Protected.names()].map((name) => `${name}/**`) : undefined,
+          onEntry: (entry) =>
+            Effect.sync(() => {
+              next.files.set(entry.path, previous.files.get(entry.path) ?? fuzzysort.prepare(entry.path))
+              const parts = entry.path.split("/")
+              parts.slice(0, -1).forEach((_, offset) => {
+                const directory = parts.slice(0, offset + 1).join("/") + path.sep
+                if (!next.directories.has(directory))
+                  next.directories.set(directory, previous.directories.get(directory) ?? fuzzysort.prepare(directory))
+              })
+            }),
+        })
+        .pipe(Effect.timeoutOption(RIPGREP_SCAN_TIMEOUT))
       index = next
       initialized = true
     }).pipe(Effect.orDie)
+    const refreshInterval = home ? HOME_REFRESH_INTERVAL : REFRESH_INTERVAL
+    const awaitInitial = (attempt: Deferred.Deferred<void>) =>
+      Deferred.await(attempt).pipe(Effect.timeoutOption(RIPGREP_INITIAL_WAIT), Effect.asVoid)
     const refresh = Effect.suspend(() => {
-      if (refreshing) return initialized ? Effect.void : Deferred.await(refreshing)
-      if (initialized && clock.currentTimeMillisUnsafe() < settledAt + REFRESH_INTERVAL) return Effect.void
+      if (refreshing) return initialized ? Effect.void : awaitInitial(refreshing)
+      if (initialized && clock.currentTimeMillisUnsafe() < settledAt + refreshInterval) return Effect.void
 
       const attempt = Deferred.makeUnsafe<void>()
       refreshing = attempt
@@ -99,7 +107,7 @@ const ripgrepLayer = Layer.effect(
           }),
         ),
         Effect.forkIn(scope),
-        Effect.flatMap(() => (initialized ? Effect.void : Deferred.await(attempt))),
+        Effect.flatMap(() => (initialized ? Effect.void : awaitInitial(attempt))),
       )
     })
     return Service.of({

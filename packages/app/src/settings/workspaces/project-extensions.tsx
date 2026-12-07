@@ -379,7 +379,7 @@ export const ProjectSettingsExtensions: Component<{
                 kind="skills"
                 empty={projectSkills().length === 0}
                 action={
-                  <ExternalLink class="settings-extension-link" href="https://opencode.ai/v2/docs/skills">
+                  <ExternalLink class="settings-extension-link" href="https://github.com/danie2022157-ui/onethy-code#readme">
                     {language.t("settings.extensions.addSkills")}
                   </ExternalLink>
                 }

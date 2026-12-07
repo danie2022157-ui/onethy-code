@@ -381,4 +381,46 @@ describe("FileSystemSearch", () => {
       }).pipe(Effect.provide(layer))
     }),
   )
+
+  it.effect("returns partial ripgrep results once the initial scan wait times out", () =>
+    Effect.gen(function* () {
+      const release = yield* Deferred.make<void>()
+      const layer = AppNodeBuilder.build(FileSystemSearch.node, [
+        Location.node.replace(
+          Layer.succeed(
+            Location.Service,
+            Location.Service.of(
+              location({ directory: AbsolutePath.make(path.join(os.tmpdir(), "opencode-search-timeout")) }),
+            ),
+          ),
+        ),
+        Ripgrep.node.replace(
+          Layer.succeed(
+            Ripgrep.Service,
+            Ripgrep.Service.of({
+              find: (input) =>
+                Effect.gen(function* () {
+                  const entry = FileSystem.Entry.make({ path: RelativePath.make("src/partial.ts"), type: "file" })
+                  if (input.onEntry) yield* input.onEntry(entry)
+                  yield* Deferred.await(release)
+                  return [entry]
+                }),
+              glob: () => Effect.succeed([]),
+              grep: () => Effect.succeed([]),
+            }),
+          ),
+        ),
+      ])
+
+      yield* Effect.gen(function* () {
+        const search = yield* FileSystemSearch.Service
+        const pending = yield* Effect.forkChild(findFiles(search))
+        yield* TestClock.adjust("2900 millis")
+        expect(pending.pollUnsafe()).toBeUndefined()
+        yield* TestClock.adjust("100 millis")
+        expect(yield* Fiber.join(pending)).toEqual([RelativePath.make("src/partial.ts")])
+        yield* Deferred.succeed(release, undefined)
+      }).pipe(Effect.provide(layer))
+    }),
+  )
 })

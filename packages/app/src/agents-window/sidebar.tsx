@@ -24,7 +24,7 @@ import { sessionTitle } from "@/session/title"
 import { sessionTreeIDs } from "@/session/requests/session-request-tree"
 import { notifySessionTabsRemoved } from "@/shell/titlebar/session-events"
 import { showToast } from "@/shell/notifications/toast"
-import { isNeutralDirectory } from "@/workspaces/neutral"
+import { isNeutralDirectory, isNeutralProject, isNeutralSession } from "@/workspaces/neutral"
 import { pathKey } from "@/workspaces/path-key"
 import { useDirectoryPicker } from "@/workspaces/selection/picker"
 import { useWorkbench } from "@/workbench/state"
@@ -430,9 +430,8 @@ export function AgentsSidebar() {
 
     // Seed with client's used and known server projects so every non-hidden project and its sessions show cleanly.
     for (const proj of [...(ctx?.projects.used() ?? []), ...(ctx?.projects.unique() ?? [])]) {
+      if (isNeutralProject(ctx, proj)) continue
       const dir = proj.worktree
-
-      if (!dir || proj.id === "global" || isNeutralDirectory(ctx, dir)) continue
       const k = pathKey(dir)
 
       if (agentsWindow.isProjectHidden(k)) continue
@@ -457,12 +456,9 @@ export function AgentsSidebar() {
         continue
       }
 
+      if (isNeutralSession(ctx, session)) continue
       const dir = session.location.directory
-
-      if (!dir || isNeutralDirectory(ctx, dir)) continue
       const proj = ctx?.projects.forDirectory(dir)
-
-      if (proj?.id === "global") continue
       const groupDir = proj?.worktree ?? dir
       const k = pathKey(groupDir)
 
@@ -1046,8 +1042,35 @@ export function AgentsSidebar() {
       }),
     )
 
-    agentsWindow.hideProject(group.key)
+    const matchingProjects = ctx.projects
+      .list()
+      .filter((item) => item.id !== "global" && pathKey(item.worktree) === group.key)
+    let archived = matchingProjects.length === 0
+
+    if (matchingProjects.length > 0) {
+      const results = await Promise.all(
+        matchingProjects.map(async (project) => {
+          const updated = await ctx.sdk.api.project
+            .update({ projectID: project.id, archived: true })
+            .catch(() => undefined)
+
+          if (!updated) return false
+          ctx.sync.project.update(updated)
+
+          return true
+        }),
+      )
+      archived = results.every(Boolean)
+    }
+
+    if (archived) agentsWindow.unhideProject(group.key)
+    if (!archived) agentsWindow.hideProject(group.key)
     ctx.projects.hide({ worktree: group.directory })
+    const homeSel = layout.home.selection()
+
+    if (homeSel.directory && pathKey(homeSel.directory) === group.key) {
+      layout.home.setSelection({ server: homeSel.server, directory: undefined })
+    }
     setState("busyProjectDir", undefined)
 
     if (removedIDs.length > 0) {

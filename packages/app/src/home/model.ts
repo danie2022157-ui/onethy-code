@@ -44,9 +44,10 @@ export function createHomeController() {
   })
   createEffect(() => {
     const ctx = focusedServerCtx()
-    const id = selectedProject()?.id
+    const project = selectedProject()
+    const id = project?.id
 
-    if (!ctx || !id || ctx.sdk.connection.status() !== "connected") return
+    if (!ctx || !id || id === "global" || !project.vcs || ctx.sdk.connection.status() !== "connected") return
     // Selecting a project is the demand for its worktree inventory: the session filter spans its worktrees.
     void ctx.sync.worktrees.list(id).then(() => ctx.sync.worktrees.refresh(id))
   })

@@ -26,7 +26,7 @@ Roteamento de modelos · Agentes especializados · Agents Window Desktop · MCPs
 </div>
 
 > [!NOTE]
-> Baseado no [OpenCode](https://github.com/anomalyco/opencode), com módulos próprios do OnethyCode. Projeto em evolução: modelos e integrações exigem configuração, permissões e testes no ambiente real.
+> Projeto em evolução contínua com módulos próprios do OnethyCode. Modelos e integrações exigem configuração, permissões e testes no ambiente real.
 
 ## Comece em minutos
 
@@ -102,7 +102,7 @@ Abra `/help`, conecte o provedor em `/connect` e consulte `/models`. Leia [requi
 
 O **OnethyCode** é um ambiente de engenharia de software com IA, focado em terminal, que integra **modelos configuráveis, agentes especializados, ferramentas locais, pesquisa contextual e fluxos de verificação**.
 
-A ideia não é oferecer apenas um chat de programação, mas apoiar um ciclo completo: **entender o projeto → planejar → investigar → implementar → testar → revisar → retomar**. A infraestrutura deriva do OpenCode e recebe módulos específicos:
+A ideia não é oferecer apenas um chat de programação, mas apoiar um ciclo completo: **entender o projeto → planejar → investigar → implementar → testar → revisar → retomar**. A plataforma integra módulos específicos do OnethyCode:
 
 | Módulo | Responsabilidade |
 | :--- | :--- |
@@ -658,11 +658,11 @@ flowchart TD
 | **MCP** | Comunicação com ferramentas e recursos compatíveis |
 | **Git/Worktree** | Inspeção, isolamento opcional e verificação de alterações |
 
-**Stack do repositório:** TypeScript, Bun, Node.js, OpenTUI, Solid e bibliotecas do ecossistema OpenCode. É um monorepo com pacotes compartilhados, serviços e testes de integração.
+**Stack do repositório:** TypeScript, Bun, Node.js, OpenTUI, Solid e arquitetura modular do OnethyCode. É um monorepo com pacotes compartilhados, serviços e testes de integração.
 
 ## Estrutura do repositório
 
-O código está organizado como um monorepositório TypeScript/Bun, com componentes compartilhados do ecossistema OpenCode e módulos específicos do OnethyCode.
+O código está organizado como um monorepositório TypeScript/Bun com pacotes compartilhados e módulos específicos do OnethyCode.
 
 ```text
 onethy-code/
@@ -715,7 +715,7 @@ O projeto trabalha com ferramentas capazes de inspecionar arquivos, executar com
 2. **Confirmações:** operações destrutivas ou de restauração devem ser inspecionadas e confirmadas.
 3. **Limites de execução:** tarefas, buscas e tentativas de reparo têm limites definidos no código.
 4. **Revisão de resultados:** alterações feitas por agentes devem passar por inspeção e testes.
-5. **Separação de dados:** o ambiente OnethyCode utiliza diretórios locais próprios para configuração e dados, separados de uma instalação comum do OpenCode.
+5. **Separação de dados:** o ambiente OnethyCode utiliza diretórios locais próprios e isolados para configuração e dados.
 6. **Gestão de credenciais:** tokens e senhas devem permanecer fora do controle de versão e fora do Memory Bank.
 
 ### Onde os dados ficam?
@@ -814,7 +814,7 @@ Para problemas reproduzíveis, abra uma [issue](https://github.com/danie2022157-
 <details>
 <summary><strong>O OnethyCode é uma extensão do VS Code?</strong></summary>
 
-Não. O foco atual é a execução no terminal. Ele usa uma interface TUI própria e também oferece operações por CLI. O projeto é baseado no código do OpenCode.
+Não. O OnethyCode oferece um aplicativo Desktop completo (Agents Window) e execução no terminal com interface TUI própria e operações por CLI.
 
 </details>
 
@@ -911,7 +911,7 @@ Para comunicar uma vulnerabilidade, siga [SECURITY.md](SECURITY.md). Para termos
 
 ## English overview
 
-**OnethyCode is an open-source AI software engineering workspace built on OpenCode — across CLI/TUI and a full Electron Desktop app (Agents Window).** It combines terminal and visual workflows, configurable model selection, specialized coding agents, local memory, tool discovery, MCP integrations, customizations, and Git-aware verification.
+**OnethyCode is an open-source AI software engineering workspace — across CLI/TUI and a full Electron Desktop app (Agents Window).** It combines terminal and visual workflows, configurable model selection, specialized coding agents, local memory, tool discovery, MCP integrations, customizations, and Git-aware verification.
 
 **Core capabilities:** Agents Window desktop workspace (sessions/projects sidebar, full composer with model/agent/effort controls, 10 customization screens, explorer/editor/terminal/git/diff/browser/logs auxiliary panels); Omni Fusion model routing and bounded failover; Omni Mission dependency-aware task orchestration; child agents and optional isolated worktrees; Omni Intelligence code/history/tool search and optional local Ollama embeddings; Omni Heal diagnosis and repair attempts; Memory Bank; Code Mode; MCP management and compatible customizations.
 
@@ -929,6 +929,6 @@ Para comunicar uma vulnerabilidade, siga [SECURITY.md](SECURITY.md). Para termos
 
 **⚡ OnethyCode — desenvolva com mais contexto, ferramentas e controle.**
 
-Baseado no [OpenCode](https://github.com/anomalyco/opencode) · Licença [MIT](LICENSE) · [Repositório](https://github.com/danie2022157-ui/onethy-code) · [Issues](https://github.com/danie2022157-ui/onethy-code/issues)
+OnethyCode · Licença [MIT](LICENSE) · [Repositório](https://github.com/danie2022157-ui/onethy-code) · [Issues](https://github.com/danie2022157-ui/onethy-code/issues)
 
 </div>

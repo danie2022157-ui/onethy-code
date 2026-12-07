@@ -113,7 +113,7 @@ export const SettingsAppearance: Component = () => {
               description={
                 <>
                   {language.t("settings.general.row.theme.description")}{" "}
-                  <ExternalLink class="settings-link" href="https://opencode.ai/v2/docs/themes">
+                  <ExternalLink class="settings-link" href="https://github.com/danie2022157-ui/onethy-code#readme">
                     {language.t("common.learnMore")}
                   </ExternalLink>
                 </>

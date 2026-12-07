@@ -1320,9 +1320,7 @@ function App() {
       },
       {
         name: "opencode.update",
-        title: (process.env.ONETHY_ACTIVE === "1" || process.env.OMNICODE_ACTIVE === "1" || !updater.open)
-          ? "Update OnethyCode"
-          : "Update OpenCode",
+        title: "Update OnethyCode",
         description: "Check and install OnethyCode updates via GitHub",
         slash: { name: "update", aliases: ["upgrade"] },
         run: () => {
@@ -1453,7 +1451,7 @@ function App() {
         name: "docs.open",
         title: "Open docs",
         run: () => {
-          openUrl("https://opencode.ai/v2/docs").catch(() => {})
+          openUrl("https://github.com/danie2022157-ui/onethy-code#readme").catch(() => {})
           dialog.clear()
         },
         category: "System",

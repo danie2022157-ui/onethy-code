@@ -121,6 +121,51 @@ describe("Project.update", () => {
       })
     }),
   )
+
+  it.effect("archives and restores a project while refusing to archive global", () =>
+    Effect.gen(function* () {
+      const db = (yield* Database.Service).db
+      const project = yield* Project.Service
+      const bus = yield* Bus.Service
+      const id = Project.ID.make("archive-via-update")
+      yield* db
+        .insert(ProjectTable)
+        .values([
+          { id, worktree: abs("/archive-via-update"), sandboxes: [], time_created: 1, time_updated: 1, time_active: 1 },
+          {
+            id: Project.ID.global,
+            worktree: abs("/global-archive-guard"),
+            sandboxes: [],
+            time_created: 1,
+            time_updated: 1,
+            time_active: 1,
+          },
+        ])
+        .run()
+
+      const updates: Project.Info[] = []
+      yield* bus.subscribe(ProjectSchema.Event.Updated).pipe(
+        Stream.runForEach((event) => Effect.sync(() => updates.push(event.data))),
+        Effect.forkScoped({ startImmediately: true }),
+      )
+
+      const archived = yield* project.update({ projectID: id, archived: true })
+      yield* Effect.yieldNow
+      expect(archived.time.archived).toBeNumber()
+      expect((yield* project.list()).map((item) => item.id)).toEqual([Project.ID.global])
+      expect(updates).toEqual([archived])
+
+      const restored = yield* project.update({ projectID: id, archived: false })
+      yield* Effect.yieldNow
+      expect(restored.time.archived).toBeUndefined()
+      expect((yield* project.list()).map((item) => item.id).toSorted()).toEqual([id, Project.ID.global])
+      expect(updates).toEqual([archived, restored])
+
+      const untouchedGlobal = yield* project.update({ projectID: Project.ID.global, archived: true })
+      expect(untouchedGlobal.time.archived).toBeUndefined()
+      expect((yield* project.list()).map((item) => item.id).toSorted()).toEqual([id, Project.ID.global])
+    }),
+  )
 })
 
 describe("Project.activate", () => {
@@ -870,6 +915,31 @@ describe("Project.resolve scratch directory", () => {
         vcs: undefined,
       })
       expect((yield* project.list()).map((item) => item.id)).toEqual([Project.ID.global])
+    }),
+  )
+
+  it.live("uses ONETHY_SCRATCH_DIR as defaultDirectory when configured", () =>
+    Effect.gen(function* () {
+      const tmp = yield* Effect.acquireRelease(
+        Effect.promise(() => tmpdir()),
+        (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
+      )
+      const previous = process.env.ONETHY_SCRATCH_DIR
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          if (previous === undefined) {
+            delete process.env.ONETHY_SCRATCH_DIR
+            return
+          }
+          process.env.ONETHY_SCRATCH_DIR = previous
+        }),
+      )
+
+      delete process.env.ONETHY_SCRATCH_DIR
+      expect(Project.defaultDirectory()).toBe(process.cwd())
+
+      process.env.ONETHY_SCRATCH_DIR = tmp.path
+      expect(Project.defaultDirectory()).toBe(path.resolve(tmp.path))
     }),
   )
 })

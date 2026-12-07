@@ -52,7 +52,7 @@ function knownThemes() {
 
 const names: Record<string, string> = {
   onethy: "Onethy Code",
-  "oc-2": "OpenCode",
+  "oc-2": "OnethyCode",
   amoled: "AMOLED",
   aura: "Aura",
   ayu: "Ayu",

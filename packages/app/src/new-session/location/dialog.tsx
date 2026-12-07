@@ -105,9 +105,11 @@ function NewSessionLocationDialog(props: {
     async (project) => ({
       projectID: project.id,
       items:
-        (await context(project)
-          ?.sdk.api.worktree.list({ projectID: project.id! })
-          .catch(() => undefined)) ??
+        (project.id && project.id !== "global"
+          ? await context(project)
+              ?.sdk.api.worktree.list({ projectID: project.id })
+              .catch(() => undefined)
+          : undefined) ??
         project.worktrees ??
         [],
     }),

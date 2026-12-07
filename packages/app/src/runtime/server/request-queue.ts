@@ -26,6 +26,10 @@ const slowRequestPaths = [
   "/api/agent",
   "/api/provider",
   "/api/model",
+  "/api/integration",
+  "/api/command",
+  "/api/skill",
+  "/api/reference",
 ]
 
 function getKey(request: Request) {

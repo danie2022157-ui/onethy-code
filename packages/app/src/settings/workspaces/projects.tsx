@@ -9,6 +9,7 @@ import { ServerConnection } from "@/runtime/server/registry"
 import { displayName } from "@opencode/ui/project-avatar"
 import { homeProjectDirectories } from "@/shell/layout/helpers"
 import type { LocalProject } from "@/shell/state/layout"
+import { isNeutralProject } from "@/workspaces/neutral"
 import { useDirectoryPicker } from "@/workspaces/selection/picker"
 import { addProjects } from "@/home/projects/add"
 import { SettingsSearchEmpty } from "../search-empty"
@@ -28,7 +29,7 @@ export const SettingsProjects: Component<{
   const pickDirectory = useDirectoryPicker()
   const [store, setStore] = createStore({ filter: "" })
   const context = createMemo(() => global.ensureServerCtx(props.server))
-  const projects = createMemo(() => context().projects.list())
+  const projects = createMemo(() => context().projects.list().filter((project) => !isNeutralProject(context(), project)))
   const searchable = createMemo(() => projects().length > 7)
 
   const filtered = createMemo(() => {

@@ -7,6 +7,7 @@ import { InstructionEntry } from "@opencode/core/session/instruction-entry"
 import { SessionReview } from "@opencode/core/session/review"
 
 import { Form } from "@opencode/core/form"
+import { Project } from "@opencode/core/project"
 import { DateTime, Effect, Stream } from "effect"
 import { HttpServerResponse } from "effect/http"
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api"
@@ -113,7 +114,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 metadata: ctx.payload.metadata,
                 permissions: ctx.payload.permissions,
                 ...(ctx.payload.parentID === undefined
-                  ? { location: ctx.payload.location ?? { directory: AbsolutePath.make(process.cwd()) } }
+                  ? { location: ctx.payload.location ?? { directory: AbsolutePath.make(Project.defaultDirectory()) } }
                   : { parentID: ctx.payload.parentID }),
               })
               .pipe(Effect.catchTag("Session.NotFoundError", missingSession)),
@@ -127,7 +128,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
             data: yield* transfer
               .import({
                 data: { info: ctx.payload.info, messages: ctx.payload.messages },
-                location: ctx.payload.location ?? { directory: AbsolutePath.make(process.cwd()) },
+                location: ctx.payload.location ?? { directory: AbsolutePath.make(Project.defaultDirectory()) },
               })
               .pipe(
                 Effect.catchTag("Session.NotFoundError", missingSession),

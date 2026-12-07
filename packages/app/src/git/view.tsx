@@ -249,7 +249,9 @@ export function GitView() {
         .remotes({ location })
         .then((res) => res.data)
         .catch(() => [] as GitRemoteInfo[]),
-      nextProject?.id ? ctx.sdk.api.worktree.list({ projectID: nextProject.id }).catch(() => []) : Promise.resolve([]),
+      nextProject?.id && nextProject.id !== "global"
+        ? ctx.sdk.api.worktree.list({ projectID: nextProject.id }).catch(() => [])
+        : Promise.resolve([]),
     ])
 
     if (gen !== loadGen) return

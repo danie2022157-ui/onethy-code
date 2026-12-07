@@ -1,6 +1,24 @@
 import { parsePathLineSuffix } from "@opencode/util/path"
 import type { Files, LineRange } from "@opencode/plugin/gui"
 
+/** Runs async tasks strictly one at a time, isolating failures per task. */
+export type SerialQueue = <T>(task: () => Promise<T>) => Promise<T>
+
+/** Creates a FIFO serial async queue with maximum concurrency of 1. */
+export function createSerialQueue(): SerialQueue {
+  let tail = Promise.resolve()
+
+  return function enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const next = tail.then(task, task)
+    tail = next.then(
+      () => undefined,
+      () => undefined,
+    )
+
+    return next
+  }
+}
+
 export type ParsedFileLink = {
   /** The normalized path: absolute, or relative with any leading `../` kept. */
   readonly path: string

@@ -79,6 +79,8 @@ export function SessionFileBrowserTab(props: {
 
   const loading = createMemo(() => query().length > 0 && search.isPending)
 
+  const onWidthChange = createMemo(() => (props.mobile ? undefined : props.state.resize))
+
   const title = createMemo(() => {
     const project = props.session.listedProject ?? { worktree: file.root }
 
@@ -133,7 +135,7 @@ export function SessionFileBrowserTab(props: {
           filterActiveDescendant={highlighted() ? optionID(highlighted()!) : undefined}
           filterExpanded={query().length > 0 && files().length > 0}
           width={props.state.width()}
-          onWidthChange={props.mobile ? undefined : props.state.resize}
+          onWidthChange={onWidthChange()}
         >
           <Show
             when={query()}

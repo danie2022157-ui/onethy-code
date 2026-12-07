@@ -13,6 +13,7 @@ import { Bus } from "./bus.js"
 import { Database } from "./database/database.js"
 import { Location } from "./location.js"
 import type { FileSystem } from "./filesystem.js"
+import { Protected } from "./filesystem/protected.js"
 import { LocationServiceMap } from "./location-service-map.js"
 import { Project } from "./project.js"
 import { Worktree } from "@opencode/schema/worktree"
@@ -290,8 +291,15 @@ const layer = Layer.effect(
       current?: WorktreeStrategies.Interface,
     ) {
       const row = yield* project(input.projectID)
-      const settings = yield* load(row.worktree, current)
+      if (row.id === Project.ID.global || Protected.isHome(row.worktree)) return
       const stored = yield* ops.list(input.projectID)
+      if (!row.vcs && stored.length === 0) {
+        const exists = (target: string) => fs.exists(target).pipe(Effect.orElseSucceed(() => false))
+        const hasVcsMarker =
+          (yield* exists(path.join(row.worktree, ".git"))) || (yield* exists(path.join(row.worktree, ".hg")))
+        if (!hasVcsMarker) return
+      }
+      const settings = yield* load(row.worktree, current)
       const checked = yield* Effect.forEach(
         stored,
         (item) => fs.isDir(item.directory).pipe(Effect.map((exists) => ({ ...item, exists }))),

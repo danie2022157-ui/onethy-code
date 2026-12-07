@@ -1062,4 +1062,32 @@ describe("Worktree", () => {
       }
     }),
   )
+
+  it.live("refresh skips global and markerless non-VCS projects without booting a location", () =>
+    Effect.gen(function* () {
+      const input = yield* setup()
+      const worktreeService = yield* Worktree.Service
+      const emptyDir = abs((yield* Effect.acquireRelease(
+        Effect.promise(() => tmpdir()),
+        (dir) => Effect.promise(() => dir[Symbol.asyncDispose]()),
+      )).path)
+      const markerlessID = Project.ID.make("markerless-non-vcs")
+
+      yield* input.db
+        .insert(ProjectTable)
+        .values([
+          { id: Project.ID.global, worktree: emptyDir, sandboxes: [], time_created: 1, time_updated: 1 },
+          { id: markerlessID, worktree: emptyDir, sandboxes: [], time_created: 1, time_updated: 1 },
+        ])
+        .onConflictDoNothing()
+        .run()
+        .pipe(Effect.orDie)
+
+      yield* worktreeService.refresh({ projectID: Project.ID.global })
+      yield* worktreeService.refresh({ projectID: markerlessID })
+
+      expect(yield* stored(Project.ID.global)).toEqual([])
+      expect(yield* stored(markerlessID)).toEqual([])
+    }),
+  )
 })

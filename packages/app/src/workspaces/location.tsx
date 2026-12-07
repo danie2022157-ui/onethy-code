@@ -55,7 +55,10 @@ const context = createSimpleContext({
     createEffect(() => {
       const id = current()?.project.id
 
-      if (!id || serverSDK.connection.status() !== "connected") return
+      if (!id || id === "global" || serverSDK.connection.status() !== "connected") return
+      const project = server.ctx.projects.list().find((item) => item.id === id)
+
+      if (project && !project.vcs) return
       // Showing a Location is the demand for its project's worktree inventory (workspace styling, picker).
       void server.ctx.sync.worktrees.list(id).then(() => server.ctx.sync.worktrees.refresh(id))
     })

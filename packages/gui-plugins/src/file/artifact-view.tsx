@@ -103,6 +103,14 @@ export default function ArtifactView(props: {
     return value !== "binary" && previewableKinds.includes(value)
   })
 
+  const copyText = createMemo(() =>
+    props.content.type !== "binary" && previewableKinds.includes(artifactKind(props.path))
+      ? props.content.content
+      : undefined,
+  )
+
+  const onModeChange = createMemo(() => (previewable() ? (mode: ArtifactMode) => change({ mode }) : undefined))
+
   const table = createMemo(() =>
     kind() === "table"
       ? parseDelimited(props.content.content, props.path.toLowerCase().endsWith(".tsv") ? "\t" : ",")
@@ -167,13 +175,9 @@ export default function ArtifactView(props: {
         session={props.session}
         screen={props.screen}
         path={props.path}
-        text={
-          props.content.type !== "binary" && previewableKinds.includes(artifactKind(props.path))
-            ? props.content.content
-            : undefined
-        }
+        text={copyText()}
         mode={state().mode}
-        onModeChange={previewable() ? (mode) => change({ mode }) : undefined}
+        onModeChange={onModeChange()}
         meta={meta()}
         html={kind() === "html"}
       />

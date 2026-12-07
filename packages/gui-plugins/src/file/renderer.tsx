@@ -11,6 +11,7 @@ import {
   type Signal,
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
+import type { SerialQueue } from "./resolve-link"
 import { Icon } from "@opencode/ui/icon"
 import { encodeFilePath, getFilename } from "@opencode/util/path"
 import {
@@ -542,6 +543,7 @@ const setup: Plugin.Setup<typeof File> = (ctx) => {
   // Screens survive tab switches, unlike Markdown and MountedSession objects. Weak client keys also drop results
   // from an old server connection without retaining its controller.
   const linkChecks = new WeakMap<SessionScreen, WeakMap<ServerRef["client"], Map<string, LinkCheck>>>()
+  let enqueueLinkCheck: SerialQueue | undefined
 
   // Messages style a path as a link only when this says the file exists.
   const linkExists = (link: Link): boolean | Promise<boolean> => {
@@ -569,29 +571,36 @@ const setup: Plugin.Setup<typeof File> = (ctx) => {
       session.server.client === client
 
     const pending = import("./resolve-link")
-      .then(async ({ checkFileLinkExists, parseFileLink }) => {
+      .then(({ checkFileLinkExists, createSerialQueue, parseFileLink }) => {
         if (!current()) return false
 
-        // A link in a previewed document opens relative to it, so only that path counts.
-        const path = parseFileLink(link.href).path
+        // Serialize background link lookups so messages with many inline-code spans never flood `/api/fs/find`.
+        enqueueLinkCheck ??= createSerialQueue()
 
-        const direct =
-          link.base === undefined || path.startsWith("//") || path.startsWith("~")
-            ? undefined
-            : resolve(files, path, link.base)
+        return enqueueLinkCheck(async () => {
+          if (!current()) return false
 
-        const exists = await (link.base === undefined
-          ? checkFileLinkExists({ files, href: link.href, signal: ctx.signal })
-          : direct
-            ? files.exists(direct)
-            : false)
+          // A link in a previewed document opens relative to it, so only that path counts.
+          const path = parseFileLink(link.href).path
 
-        if (!current()) return false
+          const direct =
+            link.base === undefined || path.startsWith("//") || path.startsWith("~")
+              ? undefined
+              : resolve(files, path, link.base)
 
-        if (checks.get(key)?.result === pending)
-          checks.set(key, { result: exists, expires: Date.now() + (exists ? 60_000 : 5_000) })
+          const exists = await (link.base === undefined
+            ? checkFileLinkExists({ files, href: link.href, signal: ctx.signal })
+            : direct
+              ? files.exists(direct)
+              : false)
 
-        return exists
+          if (!current()) return false
+
+          if (checks.get(key)?.result === pending)
+            checks.set(key, { result: exists, expires: Date.now() + (exists ? 60_000 : 30_000) })
+
+          return exists
+        })
       })
       .catch(() => false)
       .finally(() => {

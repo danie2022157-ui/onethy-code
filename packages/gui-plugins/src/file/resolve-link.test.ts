@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { checkFileLinkExists, findFileLink, parseFileLink, type FileLinkTarget } from "./resolve-link"
+import { checkFileLinkExists, createSerialQueue, findFileLink, parseFileLink, type FileLinkTarget } from "./resolve-link"
 
 const workspaceFiles = [
   "src/index.ts",
@@ -108,5 +108,47 @@ describe("checkFileLinkExists", () => {
     expect(await check("~/README.md")).toBe(false)
     expect(await check("\\\\host\\share\\x.ts")).toBe(false)
     expect(await check("console.log")).toBe(false)
+  })
+})
+
+describe("createSerialQueue", () => {
+  test("executes queued link checks one at a time and skips stale work", async () => {
+    const enqueue = createSerialQueue()
+    let inflight = 0
+    let maxInflight = 0
+    let searches = 0
+    let active = true
+
+    const makeCheck = (name: string) =>
+      enqueue(async () => {
+        if (!active) return false
+        inflight += 1
+        maxInflight = Math.max(maxInflight, inflight)
+        searches += 1
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        inflight -= 1
+        return name.endsWith(".ts")
+      })
+
+    const first = makeCheck("one.ts")
+    const second = makeCheck("two.ts")
+    const third = makeCheck("three.png")
+
+    expect(await first).toBe(true)
+    active = false
+    expect(await Promise.all([second, third])).toEqual([false, false])
+    expect(maxInflight).toBe(1)
+    expect(searches).toBe(1)
+  })
+
+  test("continues running later tasks when an earlier task throws", async () => {
+    const enqueue = createSerialQueue()
+    const failed = enqueue(async () => {
+      throw new Error("boom")
+    })
+    const ok = enqueue(async () => "ok")
+
+    await expect(failed).rejects.toThrow("boom")
+    expect(await ok).toBe("ok")
   })
 })

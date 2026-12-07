@@ -9,6 +9,7 @@ import { paths } from "@opencode/util/omnicode"
 import { AbsolutePath } from "./schema.js"
 import { Bus } from "./bus.js"
 import { Database } from "./database/database.js"
+import { Protected } from "./filesystem/protected.js"
 import { Worktree } from "@opencode/schema/worktree"
 import { FSUtil } from "@opencode/util/fs-util"
 import { Git } from "./git.js"
@@ -72,6 +73,12 @@ export function scratchDirectory() {
   const configured = process.env.ONETHY_SCRATCH_DIR?.trim()
   if (configured) return path.resolve(configured)
   return path.join(paths({ platform: process.platform, home: os.homedir(), env: process.env }).data, "scratch")
+}
+
+export function defaultDirectory() {
+  const configured = process.env.ONETHY_SCRATCH_DIR?.trim()
+  if (configured) return path.resolve(configured)
+  return process.cwd()
 }
 
 function normalizePathForComparison(target: string) {
@@ -266,6 +273,12 @@ const layer = Layer.effect(
     })
 
     const update = Effect.fn("Project.update")(function* (input: UpdateInput) {
+      const time_archived =
+        input.archived === undefined || input.projectID === ID.global
+          ? undefined
+          : input.archived
+            ? Date.now()
+            : null
       const row = yield* db
         .update(ProjectTable)
         .set({
@@ -279,6 +292,7 @@ const layer = Layer.effect(
               : input.commands.start
                 ? { start: input.commands.start }
                 : null,
+          time_archived,
           time_updated: Date.now(),
         })
         .where(eq(ProjectTable.id, input.projectID))
@@ -456,6 +470,15 @@ const layer = Layer.effect(
         return yield* save({
           ...hg,
           canonical: hg.directory,
+        })
+      }
+
+      if (Protected.isHome(directory)) {
+        return yield* save({
+          id: ID.global,
+          directory,
+          canonical: directory,
+          vcs: undefined,
         })
       }
 

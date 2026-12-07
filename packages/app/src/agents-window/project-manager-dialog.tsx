@@ -11,7 +11,7 @@ import { usePlatform } from "@/runtime/platform/platform"
 import type { Project } from "@/runtime/server/types"
 import { useWorkbench } from "@/workbench/state"
 import { ExplorerIcon, SearchCodeIcon, SettingsGearIcon } from "@/workbench/icons"
-import { isNeutralDirectory } from "@/workspaces/neutral"
+import { isNeutralProject, isNeutralSession } from "@/workspaces/neutral"
 import { pathKey } from "@/workspaces/path-key"
 import {
   ArchiveBoxIcon,
@@ -101,25 +101,23 @@ export function ProjectManagerDialog(props: {
     }
 
     for (const proj of ctx?.projects.used() ?? []) {
-      if (!proj.worktree || proj.id === "global" || isNeutralDirectory(ctx, proj.worktree)) continue
+      if (isNeutralProject(ctx, proj)) continue
       ensureEntry(proj.worktree, proj)
     }
 
     for (const proj of ctx?.projects.unique() ?? []) {
-      if (!proj.worktree || proj.id === "global" || isNeutralDirectory(ctx, proj.worktree)) continue
+      if (isNeutralProject(ctx, proj)) continue
       ensureEntry(proj.worktree, proj)
     }
 
     for (const session of props.sessions()) {
-      const dir = session.location.directory
-      if (!dir || isNeutralDirectory(ctx, dir) || ctx?.projects.forDirectory(dir)?.id === "global") continue
-      ensureEntry(dir).activeSessions.push(session)
+      if (isNeutralSession(ctx, session)) continue
+      ensureEntry(session.location.directory).activeSessions.push(session)
     }
 
     for (const session of props.archivedSessions()) {
-      const dir = session.location.directory
-      if (!dir || isNeutralDirectory(ctx, dir) || ctx?.projects.forDirectory(dir)?.id === "global") continue
-      ensureEntry(dir).archivedSessions.push(session)
+      if (isNeutralSession(ctx, session)) continue
+      ensureEntry(session.location.directory).archivedSessions.push(session)
     }
 
     return [...map.values()].sort((a, b) => {

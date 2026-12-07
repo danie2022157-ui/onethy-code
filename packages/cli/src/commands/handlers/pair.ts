@@ -70,9 +70,9 @@ export default Runtime.handler(
 )
 
 export const remoteWarning = [
-  "This will expose your OpenCode server to the internet.",
+  "This will expose your OnethyCode server to the internet.",
   "Traffic is end-to-end encrypted, and access requires your server password.",
-  "To pair locally instead, run `opencode pair` without the --remote flag.",
+  "To pair locally instead, run `onethy pair` without the --remote flag.",
 ].join(EOL)
 
 export interface RemoteConsentPrompt {
