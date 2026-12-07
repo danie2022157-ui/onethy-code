@@ -27,6 +27,7 @@ import { showToast } from "@/shell/notifications/toast"
 import { isNeutralDirectory, isNeutralProject, isNeutralSession } from "@/workspaces/neutral"
 import { pathKey } from "@/workspaces/path-key"
 import { useDirectoryPicker } from "@/workspaces/selection/picker"
+import { projectSettingsKey, useSettings } from "@/settings/model"
 import { useWorkbench } from "@/workbench/state"
 import {
   AgentsIcon,
@@ -88,6 +89,7 @@ export function AgentsSidebar() {
   const platform = usePlatform()
   const pluginServers = usePluginServers()
   const global = useGlobal()
+  const settings = useSettings()
   const settingsSurface = useSettingsSurface()
   const command = useCommand()
   const workbench = useWorkbench()
@@ -144,6 +146,7 @@ export function AgentsSidebar() {
     busyProjectDir: string | undefined
     agentCount: number
     pluginCount: number
+    inboxShowAll: boolean
   }>({
     sessions: [],
     archivedSessions: [],
@@ -165,6 +168,7 @@ export function AgentsSidebar() {
     busyProjectDir: undefined,
     agentCount: 0,
     pluginCount: 0,
+    inboxShowAll: false,
   })
 
   let fetchGen = 0
@@ -373,7 +377,11 @@ export function AgentsSidebar() {
 
     if (!ctx) return false
 
-    return (ctx.data.session.permission.list(id)?.length ?? 0) > 0 || (ctx.data.session.form.list(id)?.length ?? 0) > 0
+    const session = ctx.data.session.get(id)
+    const autoApproves = settings.permissions.autoApproves(projectSettingsKey(ctx.sdk.scope, session?.projectID))
+    const hasPermission = !autoApproves && (ctx.data.session.permission.list(id)?.length ?? 0) > 0
+
+    return hasPermission || (ctx.data.session.form.list(id)?.length ?? 0) > 0
   }
 
   const formatTitle = (session: SessionInfo) => {
@@ -392,6 +400,19 @@ export function AgentsSidebar() {
     return title.includes(query) || project.includes(query) || session.id.toLowerCase().includes(query)
   }
 
+  const isInboxMode = () => settings.appearance.tabLayout() === "inbox"
+
+  const isSessionUnread = (session: SessionInfo) =>
+    session.time.idle !== undefined && (session.time.viewed === undefined || session.time.idle > session.time.viewed)
+
+  const isSessionInboxPriority = (session: SessionInfo) => {
+    const r = activeRoute()
+
+    if (r.type === "session" && r.sessionId === session.id) return true
+
+    return isSessionRunning(session.id) || sessionNeedsAttention(session.id) || isSessionUnread(session)
+  }
+
   const filteredSessions = createMemo(() => {
     const filter = agentsWindow.sessionFilter()
     const query = agentsWindow.sessionSearchQuery().trim().toLowerCase()
@@ -406,6 +427,9 @@ export function AgentsSidebar() {
       if (filter === "running" && !isSessionRunning(session.id)) return false
       if (filter === "attention" && !sessionNeedsAttention(session.id)) return false
       if (filter === "done" && (isSessionRunning(session.id) || sessionNeedsAttention(session.id))) return false
+      if (isInboxMode() && !state.inboxShowAll && filter === "all" && !query && !isSessionInboxPriority(session)) {
+        return false
+      }
 
       return matchesQuery(session, query)
     })
@@ -1670,6 +1694,24 @@ export function AgentsSidebar() {
               class="w-full rounded-md border border-v2-border-border-base bg-v2-background-bg-layer-01 px-2.5 py-1 text-[12px] text-v2-text-text-base placeholder:text-v2-text-text-faint focus:border-v2-border-border-focus focus:outline-none"
               onInput={(e) => agentsWindow.setSessionSearchQuery(e.currentTarget.value)}
             />
+          </div>
+        </Show>
+
+        {/* Inbox Mode Banner */}
+        <Show when={isInboxMode()}>
+          <div class="mx-2 mb-1.5 flex shrink-0 items-center justify-between gap-2 rounded-md border border-v2-border-border-base bg-v2-background-bg-layer-01 px-2 py-1 text-[11px]">
+            <span class="truncate font-medium text-v2-text-text-muted">
+              {state.inboxShowAll
+                ? tr("Inbox · Showing all", "Caixa de Entrada · Todas")
+                : tr("Inbox · Unread & active", "Caixa de Entrada · Prioritárias")}
+            </span>
+            <button
+              type="button"
+              class="shrink-0 font-medium text-v2-text-text-accent hover:underline"
+              onClick={() => setState("inboxShowAll", !state.inboxShowAll)}
+            >
+              {state.inboxShowAll ? tr("Priority", "Prioritárias") : tr("Show all", "Ver todas")}
+            </button>
           </div>
         </Show>
 

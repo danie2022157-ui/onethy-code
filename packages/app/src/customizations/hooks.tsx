@@ -58,6 +58,7 @@ export function CustomizationsHooksView() {
     logLines: readonly string[]
     loading: boolean
     saving: boolean
+    runningHookId: string | undefined
     showCreate: boolean
     newName: string
     newEvent: string
@@ -68,6 +69,7 @@ export function CustomizationsHooksView() {
     logLines: [],
     loading: false,
     saving: false,
+    runningHookId: undefined,
     showCreate: false,
     newName: "",
     newEvent: "tool.execute.after",
@@ -266,12 +268,42 @@ export function CustomizationsHooksView() {
     if (ok) void loadAll()
   }
 
+  const runHookCommand = async (hook: WorkspaceHook) => {
+    const loc = location()
+    const command = hook.command.trim()
+
+    if (!loc || !command || state.runningHookId) return
+    setState("runningHookId", hook.id)
+    const result = await workbench.runShellCommand(command, { cwd: loc.directory })
+    setState("runningHookId", undefined)
+
+    if (result.error) {
+      showToast({
+        variant: "error",
+        title: tr("Hook command failed", "Falha ao executar hook"),
+        description: result.error,
+      })
+
+      return
+    }
+
+    workbench.openBottom("output")
+    showToast({
+      variant: result.exit === 0 ? "success" : "default",
+      title:
+        result.exit === 0
+          ? tr("Hook executed successfully", "Hook executado com sucesso")
+          : tr("Hook exited with code {{code}}", "Hook terminou com código {{code}}", { code: String(result.exit ?? 1) }),
+      description: hook.name,
+    })
+  }
+
   return (
     <ManagementPageShell
       title={tr("Hooks", "Hooks")}
       subtitle={tr(
-        "Manage workspace hook descriptors (.opencode/hooks/onethy/*.json), inspect hook-related commands, and review runtime hook logs.",
-        "Gerencie descritores de hooks do workspace (.opencode/hooks/onethy/*.json), comandos relacionados e logs de execução.",
+        "Manage workspace hook descriptors (.opencode/hooks/onethy/*.json), test hook commands on demand, and review runtime hook logs.",
+        "Gerencie descritores de hooks (.opencode/hooks/onethy/*.json), teste comandos sob demanda e visualize logs de execução.",
       )}
       icon={<HookBoltIcon size={18} />}
       badge={`${state.hooks.length + discoveredHookCommands().length}`}
@@ -289,8 +321,8 @@ export function CustomizationsHooksView() {
       notice={
         <div class="rounded-lg border border-v2-border-border-base bg-v2-background-bg-layer-01 px-3 py-2 text-[11.5px] text-v2-text-text-muted">
           {tr(
-            "Workspace hooks are read and saved directly to .opencode/hooks/onethy/*.json. Live per-hook execution history metrics await a dedicated /api/hooks backend endpoint.",
-            "Os hooks do workspace são lidos e salvos em .opencode/hooks/onethy/*.json. Métricas de execução por hook em tempo real aguardam endpoint /api/hooks no backend.",
+            "Workspace descriptors in .opencode/hooks/onethy/*.json can be edited and executed manually here; automatic lifecycle hooks run through installed plugins.",
+            "Descritores em .opencode/hooks/onethy/*.json podem ser editados e executados manualmente aqui; hooks automáticos de ciclo de vida executam via plugins instalados.",
           )}
         </div>
       }
@@ -401,6 +433,16 @@ export function CustomizationsHooksView() {
                   </div>
 
                   <div class="flex shrink-0 items-center gap-1.5">
+                    <Show when={hook.command.trim()}>
+                      <Button
+                        variant="ghost-muted"
+                        size="small"
+                        disabled={state.runningHookId === hook.id}
+                        onClick={() => void runHookCommand(hook)}
+                      >
+                        {state.runningHookId === hook.id ? tr("Running...", "Executando...") : tr("Run", "Testar")}
+                      </Button>
+                    </Show>
                     <Button variant="ghost-muted" size="small" onClick={() => agentsWindow.openAuxFile(hook.path)}>
                       {tr("Edit JSON", "Editar JSON")}
                     </Button>

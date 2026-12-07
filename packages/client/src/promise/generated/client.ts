@@ -249,6 +249,9 @@ import type {
   ExperimentalPersistentPtyConnectTokenOutput,
   ExperimentalMediaGetInput,
   ExperimentalMediaGetOutput,
+  ExperimentalMemoryListOutput,
+  ExperimentalMemoryWriteInput,
+  ExperimentalMemoryWriteOutput,
   ExperimentalScheduleCreateInput,
   ExperimentalScheduleCreateOutput,
   ExperimentalScheduleListInput,
@@ -1589,6 +1592,31 @@ export function make(options: ClientOptions) {
               declaredStatuses: [400, 401, 404],
               empty: false,
               binary: true,
+            },
+            requestOptions,
+          ),
+      },
+      memory: {
+        list: (requestOptions?: RequestOptions) =>
+          request<ExperimentalMemoryListOutput>(
+            {
+              method: "GET",
+              path: `/api/experimental/memory`,
+              successStatus: 200,
+              declaredStatuses: [400, 401],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        write: (input: ExperimentalMemoryWriteInput, requestOptions?: RequestOptions) =>
+          request<ExperimentalMemoryWriteOutput>(
+            {
+              method: "PUT",
+              path: `/api/experimental/memory`,
+              body: { name: input["name"], content: input["content"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401],
+              empty: false,
             },
             requestOptions,
           ),

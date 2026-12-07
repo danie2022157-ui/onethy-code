@@ -3,6 +3,7 @@ export * as DesktopCli from "./desktop-cli"
 import { execFile, spawn } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { promisify } from "node:util"
+import { CommitOverlay } from "@opencode/util/commit-overlay"
 import { app } from "electron"
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
 import installer from "../../../../../install?raw"
@@ -77,6 +78,31 @@ const make = Effect.fn("DesktopCli.resolve")(function* () {
 const resolveBundledCli = Effect.fn("DesktopCli.resolveBundled")(function* (isolated: boolean) {
   const path = yield* Path.Path
   const paths = yield* DesktopPaths.resolve
+
+  if (app.isPackaged && process.env.ONETHY_DISABLE_OVERLAY !== "1") {
+    const overlay = CommitOverlay.resolveOverlayCli(app.getVersion())
+    if (overlay) {
+      const stagedOverlay = yield* Effect.gen(function* () {
+        const version = yield* bundledVersion(overlay.binary)
+        const binary = yield* installCli(overlay.binary, version)
+        yield* Effect.logInfo("v2 CLI overlay executable resolved", {
+          overlay: overlay.binary,
+          commit: overlay.cliCommit,
+          version,
+        })
+        return { version, binary, command: [binary] }
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("overlay CLI failed, falling back to bundled CLI", {
+            overlay: overlay.binary,
+            commit: overlay.cliCommit,
+            error: error instanceof Error ? error.message : String(error),
+          }).pipe(Effect.as(undefined)),
+        ),
+      )
+      if (stagedOverlay) return stagedOverlay
+    }
+  }
 
   const bundled = app.isPackaged
     ? path.join(process.resourcesPath, executableName())

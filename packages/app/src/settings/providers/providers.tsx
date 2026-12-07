@@ -312,6 +312,7 @@ export const SettingsProviders: Component<{
         const credentials = integration.data?.connections.filter((item) => item.type === "credential") ?? []
 
         if (credentials.length === 0) {
+          updateDisconnecting(ids, undefined)
           showToast({
             title: language.t("common.requestFailed"),
             description: language.t("provider.disconnect.toast.noCredentials.description", { provider: name }),

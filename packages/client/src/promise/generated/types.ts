@@ -321,6 +321,8 @@ export type SessionStatus =
 
 export type PersistentPtyHandoff = { directory: string; instanceID: string; ticket: string; expiresAt: number }
 
+export type MemoryGlobalFile = { id: string; name: string; exists: boolean; content: string }
+
 export type ScheduleID = string
 
 export type ScheduleDuration = string
@@ -4544,6 +4546,12 @@ export type ExperimentalPersistentPtyConnectTokenOutput = { data: PtyTicketConne
 export type ExperimentalMediaGetInput = { readonly hash: string }
 
 export type ExperimentalMediaGetOutput = globalThis.Uint8Array
+
+export type ExperimentalMemoryListOutput = { files: Array<MemoryGlobalFile> }
+
+export type ExperimentalMemoryWriteInput = { readonly name: string; readonly content: string }
+
+export type ExperimentalMemoryWriteOutput = { name: string; exists: boolean }
 
 export type ExperimentalScheduleCreateInput = {
   readonly sessionID: string

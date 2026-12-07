@@ -3,9 +3,12 @@ import { useNewSessionLocationDialog } from "@/new-session/location/dialog"
 import { useTabs, type DraftTab } from "@/shell/tabs/tabs"
 import { useLayout } from "@/shell/state/layout"
 import { useSearchParams } from "@solidjs/router"
-import { createEffect, createMemo, createResource, on, untrack } from "solid-js"
+import { createEffect, createMemo, createResource, on, onCleanup, untrack } from "solid-js"
 import { createComposerModel } from "@/composer/model"
+import { appendPrompt, promptLength } from "@/composer/prompt-parts"
 import { useComposerCommands } from "@/composer/commands"
+import { useLocal } from "@/providers/models/selection"
+import { useWorkbench } from "@/workbench/state"
 import { createNewSessionComposerAdapter } from "./composer-adapter"
 import { NewSessionView } from "./view"
 import { createNewSessionWorkspaceController } from "./workspace/controller"
@@ -45,6 +48,47 @@ export default function NewSessionPage(props: { draftId: string }) {
 
   const model = createComposerModel(composer.adapter)
   useComposerCommands({ model: composer.model })
+
+  const local = useLocal()
+  const workbench = useWorkbench()
+
+  onCleanup(
+    workbench.registerSessionBridge({
+      sessionID: () => undefined,
+      directory: () => {
+        const selected = workspace.selection.value()
+
+        if (selected && selected !== "local" && selected !== "create") return selected
+
+        return project.selected()?.worktree ?? workbench.activeDirectory()
+      },
+      openFile: () => undefined,
+      openDiff: () => undefined,
+      openTerminal: () => workbench.openBottom("terminal"),
+      insertText: (text) => {
+        const current = composer.adapter.state.current()
+        const addition = [{ type: "text" as const, content: text, start: 0, end: text.length }]
+        const next = promptLength(current) > 0 ? appendPrompt(current, addition) : addition
+
+        composer.adapter.state.set(next, promptLength(next))
+        model.restoreFocus()
+      },
+      setAgent: (agentId) => {
+        local.agent.set(agentId)
+      },
+      activeAgent: () => local.agent.current()?.name,
+      activeModel: () => {
+        const current = composer.adapter.controls().model.selection.current()
+
+        if (!current) return undefined
+
+        return { providerID: current.provider.id, modelID: current.id, name: current.name }
+      },
+      contextPercent: () => undefined,
+      setSideOpen: () => undefined,
+      sideOpen: () => false,
+    }),
+  )
 
   const project = createPromptProjectController({ controls: composer.project })
   const location = useNewSessionLocationDialog({ project, workspace, onDone: model.restoreFocus })

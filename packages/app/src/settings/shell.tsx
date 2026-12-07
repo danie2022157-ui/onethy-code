@@ -201,7 +201,9 @@ export function SettingsScreen() {
         <Match when={surface.view().type === "project"}>
           <Show when={targetServer()?.connection} keyed>
             {(server) => (
-              <Show when={targetProject()}>{(project) => <ProjectSettings server={server} project={project()} />}</Show>
+              <Show when={targetProject()} keyed>
+                {(project) => <ProjectSettings server={server} project={project} />}
+              </Show>
             )}
           </Show>
         </Match>

@@ -18,6 +18,7 @@ import { Socket } from "effect/socket"
 import { Api } from "../api"
 import { CorsConfig, isAllowedRequestOrigin } from "../cors"
 import { makeMediaGet } from "./media"
+import { makeMemory } from "./memory"
 import { type Outbound, runPtySocket } from "./pty-socket"
 import { makeSchedule } from "./schedule"
 import { makeTerminals } from "./terminals"
@@ -28,11 +29,14 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
     const cors = yield* CorsConfig
     const pty = yield* PersistentPty.Service
     const mediaGet = yield* makeMediaGet
+    const memory = yield* makeMemory
     const schedule = yield* makeSchedule
     const terminals = yield* makeTerminals
 
     return handlers
       .handleRaw("media.get", (ctx) => mediaGet(ctx.params.hash, ctx.request))
+      .handle("memory.list", () => memory.list())
+      .handle("memory.write", (ctx) => memory.write(ctx.payload))
       .handle("schedule.create", (ctx) => schedule.create(ctx.payload))
       .handle("schedule.list", (ctx) => schedule.list(ctx.query.sessionID))
       .handle("schedule.get", (ctx) => schedule.get(ctx.params.scheduleID))

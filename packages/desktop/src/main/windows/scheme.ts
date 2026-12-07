@@ -1,9 +1,30 @@
-import { protocol } from "electron"
+import { app, protocol } from "electron"
 import type { BrowserWindow } from "electron"
+import { CommitOverlay } from "@opencode/util/commit-overlay"
 
 export const rendererProtocol = "oc"
 
 export const rendererHost = "renderer"
+
+export type RendererRootResolution = {
+  readonly root: string
+  readonly fallbackRoot?: string
+  readonly overlayCommit?: string
+}
+
+/** Resolves the renderer root directory, preferring a matching commit overlay in packaged builds. */
+export function resolveRendererRoot(bundledRoot: string): RendererRootResolution {
+  if (!app.isPackaged || process.env.ELECTRON_RENDERER_URL || process.env.ONETHY_DISABLE_OVERLAY === "1") {
+    return { root: bundledRoot }
+  }
+  const overlay = CommitOverlay.resolveOverlayRenderer(app.getVersion())
+  if (!overlay) return { root: bundledRoot }
+  return {
+    root: overlay.root,
+    fallbackRoot: bundledRoot,
+    overlayCommit: overlay.rendererCommit,
+  }
+}
 
 export function loadWindow(win: BrowserWindow, html: string) {
   const devUrl = process.env.ELECTRON_RENDERER_URL

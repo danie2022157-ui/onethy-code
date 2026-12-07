@@ -47,19 +47,9 @@ export const useComposerCommands = (input: { model?: ModelSelection } = {}) => {
     void dialog.show(() => <DialogConnectProvider directory={workspace().directory} selection={model} />)
   }
 
-  const openMemoryBank = async () => {
-    const { DialogMemoryBank } = await import("@/memory-bank/dialog")
-    void dialog.show(() => <DialogMemoryBank directory={workspace().directory} onClose={() => dialog.close()} />)
-  }
-
   const openFusionMatrix = async () => {
     const { DialogFusionModels } = await import("@/providers/models/fusion-dialog")
     void dialog.show(() => <DialogFusionModels selection={model} onClose={() => dialog.close()} />)
-  }
-
-  const openCustomProvider = async () => {
-    const { DialogAddCustomProvider } = await import("@/providers/connect/dialog-custom")
-    void dialog.show(() => <DialogAddCustomProvider directory={workspace().directory} onClose={() => dialog.close()} />)
   }
 
   const toggleAutoMode = () => {
@@ -170,26 +160,6 @@ export const useComposerCommands = (input: { model?: ModelSelection } = {}) => {
       ),
       slash: "auto",
       onSelect: toggleAutoMode,
-    }),
-    viewCommand({
-      id: "memory.bank",
-      title: "Persistent Memory Bank",
-      description: tr(
-        "Manage persistent project and global memory (.omnicode/memory-bank/)",
-        "Gerenciar memória persistente do projeto e global (.omnicode/memory-bank/)",
-      ),
-      slash: "memory",
-      onSelect: openMemoryBank,
-    }),
-    providerCommand({
-      id: "provider.custom",
-      title: tr("Add Custom Provider", "Adicionar Provedor Personalizado"),
-      description: tr(
-        "Connect OpenAI-compatible endpoint (Cosmos, LiteLLM, Ollama, vLLM)",
-        "Conectar endpoint OpenAI-compatible (Cosmos, LiteLLM, Ollama, vLLM)",
-      ),
-      slash: "custom-provider",
-      onSelect: openCustomProvider,
     }),
     providerCommand({
       id: "provider.connect",

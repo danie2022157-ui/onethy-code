@@ -35,6 +35,7 @@ test("exposes every standard HTTP API group", () => {
     "config",
     "generate",
     "voice",
+    "git",
     "migration",
     "usage",
   ])
@@ -46,7 +47,7 @@ test("exposes every standard HTTP API group", () => {
   expect(Object.keys(client.integration.oauth)).toEqual(["connect", "status", "complete", "cancel"])
   expect(Object.keys(client.integration.command)).toEqual(["connect", "status", "cancel"])
   expect(Object.keys(client.websearch)).toEqual(["providers", "query"])
-  expect(Object.keys(client.file)).toEqual(["read", "list", "find", "write", "watch", "unwatch"])
+  expect(Object.keys(client.file)).toEqual(["read", "list", "find", "write", "watch", "unwatch", "mkdir"])
   expect(Object.keys(client.mcp)).toEqual(["list", "resource", "add", "remove", "connect", "disconnect", "client"])
   expect(Object.keys(client.config)).toEqual(["get", "shells", "update"])
   expect(Object.keys(client.vcs)).toEqual(["init", "get", "base", "status", "branch", "diff"])
@@ -61,7 +62,10 @@ test("exposes every standard HTTP API group", () => {
     "file",
     "persistentPty",
     "media",
+    "memory",
     "schedule",
+    "terminals",
+    "git",
     "migration",
     "usage",
     "config",
@@ -74,13 +78,15 @@ test("exposes every standard HTTP API group", () => {
     "wait",
     "instructions",
     "log",
+    "review",
   ])
   expect(Object.keys(client.experimental.voice)).toEqual(["models", "session"])
   expect(Object.keys(client.experimental.usage)).toEqual(["limits"])
   expect(Object.keys(client.experimental.mcp)).toEqual(["add", "remove", "connect", "disconnect", "client"])
   expect(Object.keys(client.experimental.integration.wellknown)).toEqual(["add"])
-  expect(Object.keys(client.experimental.file)).toEqual(["write", "watch", "unwatch"])
+  expect(Object.keys(client.experimental.file)).toEqual(["write", "watch", "unwatch", "mkdir"])
   expect(Object.keys(client.experimental.media)).toEqual(["get"])
+  expect(Object.keys(client.experimental.memory)).toEqual(["list", "write"])
   expect(Object.keys(client.experimental.schedule)).toEqual(["create", "list", "get", "pause", "resume", "delete"])
   expect(client.experimental.persistentPty.read).toBeFunction()
 })
@@ -140,12 +146,39 @@ test("nests a method under client.experimental exactly when its route is experim
   // Pre-experimental paths kept as deprecated aliases until the next minor.
   expect(deprecated.toSorted()).toEqual([
     "config.update",
+    "file.mkdir",
     "file.unwatch",
     "file.watch",
     "file.write",
     "generate.decisions",
     "generate.image",
     "generate.text",
+    "git.branch.checkout",
+    "git.branch.delete",
+    "git.branch.merge",
+    "git.branch.rename",
+    "git.branches",
+    "git.clone",
+    "git.commit.create",
+    "git.commit.get",
+    "git.commit.undo",
+    "git.diff",
+    "git.discard",
+    "git.fetch",
+    "git.log",
+    "git.pull",
+    "git.push",
+    "git.remote.add",
+    "git.remote.remove",
+    "git.remotes",
+    "git.stage",
+    "git.stash.apply",
+    "git.stash.drop",
+    "git.stash.pop",
+    "git.stash.save",
+    "git.stashes",
+    "git.summary",
+    "git.unstage",
     "integration.wellknown.add",
     "mcp.add",
     "mcp.client.token",
@@ -159,6 +192,8 @@ test("nests a method under client.experimental exactly when its route is experim
     "session.instructions.entry.put",
     "session.instructions.entry.remove",
     "session.log",
+    "session.review.decide",
+    "session.review.list",
     "session.skill",
     "session.stats",
     "session.wait",

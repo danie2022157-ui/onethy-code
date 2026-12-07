@@ -1,5 +1,6 @@
 import { batch, createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
 import { createStore } from "solid-js/store"
+import { useNavigate } from "@solidjs/router"
 import { createSimpleContext } from "@opencode/ui/context"
 import type { SessionInfo, ShellInfo1 } from "@opencode/client/promise"
 import { useGlobal } from "@/runtime/server/runtime"
@@ -189,6 +190,7 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
     const servers = useServers()
     const layout = useLayout()
     const tabs = useTabs()
+    const navigate = useNavigate()
     const { tr } = useOnethyI18n()
 
     const initial = readStoredWorkbench()
@@ -203,6 +205,13 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
     >(undefined)
     const [customProblems, setCustomProblems] = createSignal<readonly DiagnosticProblem[]>([])
     const [pendingEditorRequest, setPendingEditorRequest] = createSignal<EditorOpenRequest | undefined>(undefined)
+    const [pendingComposerText, setPendingComposerText] = createSignal<{ text: string; nonce: number } | undefined>(
+      undefined,
+    )
+    const [pendingAgentId, setPendingAgentId] = createSignal<{ agentId: string; nonce: number } | undefined>(undefined)
+    const [lastActiveSession, setLastActiveSession] = createSignal<
+      { server: ServerConnection.Key; sessionId: string } | undefined
+    >(undefined)
     const [gitRevision, setGitRevision] = createSignal(0)
     const [shellRevision, setShellRevision] = createSignal(0)
     const [shellRunsByDir, setShellRunsByDir] = createStore<Record<string, readonly ShellRunRecord[]>>({})
@@ -281,11 +290,33 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
       return activeServerCtx()?.data.session.get(route.sessionId)
     })
 
+    createEffect(() => {
+      const route = layout.route()
+
+      if (route.type === "session") {
+        setLastActiveSession({ server: route.server, sessionId: route.sessionId })
+      }
+    })
+
     const activeSessionID = createMemo(() => {
       const route = layout.route()
       if (route.type === "session") return route.sessionId
       return bridge()?.sessionID()
     })
+
+    const latestSessionTab = createMemo(() => {
+      for (let i = tabs.store.length - 1; i >= 0; i--) {
+        const tab = tabs.store[i]
+
+        if (tab?.type === "session") return tab
+      }
+
+      return undefined
+    })
+
+    const targetSessionID = createMemo(
+      () => activeSessionID() ?? lastActiveSession()?.sessionId ?? latestSessionTab()?.sessionId,
+    )
 
     const candidateDirectory = () => {
       const route = layout.route()
@@ -516,12 +547,56 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
       currentBridge.openDiff(file)
     }
 
+    const focusTargetComposer = () => {
+      const target = lastActiveSession()
+      const matchingTab = target
+        ? tabs.store.find(
+            (tab) => tab.type === "session" && tab.server === target.server && tab.sessionId === target.sessionId,
+          )
+        : undefined
+      const tab = matchingTab ?? latestSessionTab()
+
+      if (tab) {
+        tabs.select(tab)
+
+        return
+      }
+
+      const draftTab = tabs.store.findLast((item) => item.type === "draft")
+
+      if (draftTab) {
+        tabs.select(draftTab)
+
+        return
+      }
+
+      navigate("/")
+    }
+
     const insertComposerText = (text: string) => {
-      bridge()?.insertText(text)
+      const currentBridge = bridge()
+
+      if (currentBridge) {
+        currentBridge.insertText(text)
+
+        return
+      }
+
+      setPendingComposerText({ text, nonce: Date.now() })
+      focusTargetComposer()
     }
 
     const setAgent = (agentId: string) => {
-      bridge()?.setAgent(agentId)
+      const currentBridge = bridge()
+
+      if (currentBridge) {
+        currentBridge.setAgent(agentId)
+
+        return
+      }
+
+      setPendingAgentId({ agentId, nonce: Date.now() })
+      focusTargetComposer()
     }
 
     const runShellCommand = async (
@@ -638,6 +713,24 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
       setPendingEditorRequest(undefined)
     })
 
+    createEffect(() => {
+      const currentBridge = bridge()
+      const pendingText = pendingComposerText()
+
+      if (!currentBridge || !pendingText) return
+      if (Date.now() - pendingText.nonce <= 5000) currentBridge.insertText(pendingText.text)
+      setPendingComposerText(undefined)
+    })
+
+    createEffect(() => {
+      const currentBridge = bridge()
+      const pendingAgent = pendingAgentId()
+
+      if (!currentBridge || !pendingAgent) return
+      if (Date.now() - pendingAgent.nonce <= 5000) currentBridge.setAgent(pendingAgent.agentId)
+      setPendingAgentId(undefined)
+    })
+
     return {
       activity: () => state.activity,
       sidebarOpen: () => state.sidebarOpen,
@@ -661,6 +754,7 @@ export const { use: useWorkbench, provider: WorkbenchProvider } = createSimpleCo
       activeLocation,
       activeSession,
       activeSessionID,
+      targetSessionID,
       registerSessionBridge,
       registerAuxHandlers,
       bridge,

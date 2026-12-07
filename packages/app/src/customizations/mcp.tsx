@@ -4,6 +4,7 @@ import type { McpResource, McpServer } from "@opencode/client/promise"
 import { Button } from "@opencode/ui/button"
 import { Loader } from "@opencode/ui/loader"
 import { useOnethyI18n } from "@/runtime/i18n/onethy"
+import { usePlatform } from "@/runtime/platform/platform"
 import { showToast } from "@/shell/notifications/toast"
 import { McpPlugIcon } from "@/workbench/icons"
 import { useWorkbench } from "@/workbench/state"
@@ -14,6 +15,7 @@ import { ManagementPageShell } from "./page-shell"
 export function CustomizationsMcpView() {
   const workbench = useWorkbench()
   const agentsWindow = useAgentsWindow()
+  const platform = usePlatform()
   const { tr } = useOnethyI18n()
 
   const [state, setState] = createStore<{
@@ -63,6 +65,7 @@ export function CustomizationsMcpView() {
 
     if (!ctx || !loc) return
     setState("loading", true)
+    ctx.data.location.mcp.server.invalidate(loc)
 
     await Promise.all([
       ctx.data.location.mcp.server.sync(loc).catch(() => undefined),
@@ -95,22 +98,62 @@ export function CustomizationsMcpView() {
     if (!ctx || !loc || state.busyServer) return
     setState("busyServer", server.name)
 
-    const connected = server.status.status === "connected"
-    const op = connected
-      ? ctx.sdk.api.experimental.mcp.disconnect({ location: loc, server: server.name })
-      : ctx.sdk.api.experimental.mcp.connect({ location: loc, server: server.name })
+    const enabled = server.status.status === "connected" || server.status.status === "standby"
 
-    const ok = await op
-      .then(() => true)
-      .catch((err) => {
-        showToast({
-          variant: "error",
-          title: tr("MCP operation failed", "Falha na operação MCP"),
-          description: err instanceof Error ? err.message : String(err),
+    const ok = await (async () => {
+      if (enabled) {
+        await ctx.sdk.api.experimental.mcp.disconnect({ location: loc, server: server.name })
+
+        return true
+      }
+
+      if (server.status.status === "needs_auth" && server.integrationID) {
+        const integration = await ctx.sdk.api.integration.get({ integrationID: server.integrationID, location: loc })
+        const method = integration.data?.methods.find((item) => item.type === "oauth" && !item.form?.length)
+
+        if (!method || method.type !== "oauth") {
+          throw new Error(tr("Server requires interactive login in Settings", "Servidor requer login interativo em Configurações"))
+        }
+
+        const attempt = await ctx.sdk.api.integration.oauth.connect({
+          integrationID: server.integrationID,
+          methodID: method.id,
+          location: loc,
         })
+        platform.openExternal(attempt.data.url)
 
-        return false
+        return true
+      }
+
+      await ctx.sdk.api.experimental.mcp.connect({ location: loc, server: server.name })
+      ctx.data.location.mcp.server.invalidate(loc)
+      await ctx.data.location.mcp.server.sync(loc)
+      const current = ctx.data.location.mcp.server.list(loc)?.find((item) => item.name === server.name)
+
+      if (current?.status.status === "needs_auth" && current.integrationID) {
+        const integration = await ctx.sdk.api.integration.get({ integrationID: current.integrationID, location: loc })
+        const method = integration.data?.methods.find((item) => item.type === "oauth" && !item.form?.length)
+
+        if (method && method.type === "oauth") {
+          const attempt = await ctx.sdk.api.integration.oauth.connect({
+            integrationID: current.integrationID,
+            methodID: method.id,
+            location: loc,
+          })
+          platform.openExternal(attempt.data.url)
+        }
+      }
+
+      return true
+    })().catch((err) => {
+      showToast({
+        variant: "error",
+        title: tr("MCP operation failed", "Falha na operação MCP"),
+        description: err instanceof Error ? err.message : String(err),
       })
+
+      return false
+    })
 
     setState("busyServer", undefined)
 
@@ -364,16 +407,18 @@ export function CustomizationsMcpView() {
 
                     <div class="flex shrink-0 items-center gap-1.5">
                       <Button
-                        variant={server.status.status === "connected" ? "ghost-muted" : "contrast"}
+                        variant={server.status.status === "connected" || server.status.status === "standby" ? "ghost-muted" : "contrast"}
                         size="small"
                         disabled={state.busyServer === server.name}
                         onClick={() => void connectOrDisconnect(server)}
                       >
-                        {server.status.status === "connected"
+                        {server.status.status === "connected" || server.status.status === "standby"
                           ? tr("Disconnect", "Desconectar")
-                          : server.status.status === "failed"
-                            ? tr("Retry Connect", "Reconectar")
-                            : tr("Connect", "Conectar")}
+                          : server.status.status === "needs_auth"
+                            ? tr("Sign in", "Entrar")
+                            : server.status.status === "failed"
+                              ? tr("Retry Connect", "Reconectar")
+                              : tr("Connect", "Conectar")}
                       </Button>
                       <Button
                         variant="ghost-muted"

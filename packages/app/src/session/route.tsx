@@ -18,7 +18,6 @@ import { useNotification } from "@/shell/notifications/notification"
 import { ComposerPersistenceProvider } from "@/composer/persistence"
 import { useData, useServer } from "@/runtime/server/current"
 import { ServerConnection } from "@/runtime/server/registry"
-import { useSettingsCommand } from "@/settings/command"
 import { useSettings } from "@/settings/model"
 import { SessionUIProvider } from "@/shell/routes/session-ui-provider"
 import { useTabs, type PendingSession } from "@/shell/tabs/tabs"
@@ -44,7 +43,6 @@ export function TargetSessionRouteContent() {
       <MarkSessionViewed sessionID={() => params.id} />
       <SessionDocumentTitle sessionID={() => params.id} />
       <ModelsProvider directory={directory()}>
-        <TargetSessionSettingsCommand />
         <SessionRouteErrorBoundary sessionID={params.id} serverKey={requireServerKey(params.serverKey)}>
           <Show when={tabs.pendingSession(server.key, params.id)} fallback={<ResolvedTargetSessionRoute />}>
             {(pending) => <PreparingSession sessionID={params.id} pending={pending()} />}
@@ -98,12 +96,6 @@ function PreparingSession(props: { sessionID: string; pending: PendingSession })
       </DataProvider>
     </SessionStatePanel>
   )
-}
-
-function TargetSessionSettingsCommand() {
-  useSettingsCommand()
-
-  return null
 }
 
 function SessionRouteErrorBoundary(props: ParentProps<{ sessionID?: string; serverKey?: ServerConnection.Key }>) {

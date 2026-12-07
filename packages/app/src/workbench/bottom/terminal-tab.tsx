@@ -16,7 +16,7 @@ import { useOnethyI18n } from "@/runtime/i18n/onethy"
 import { usePlatform } from "@/runtime/platform/platform"
 import { ServerConnection } from "@/runtime/server/registry"
 import type { ServerCtx } from "@/runtime/server/runtime"
-import { monoFontFamily, terminalFontFamily, useSettings } from "@/settings/model"
+import { terminalFontFamily, useSettings } from "@/settings/model"
 import { showToast } from "@/shell/notifications/toast"
 import { useTabs } from "@/shell/tabs/tabs"
 import { TerminalPromptIcon } from "../icons"
@@ -337,11 +337,7 @@ function PtyTerminalSurface(props: {
   const surfaceKind = props.kind
   const attachmentID = surfaceKind === "persistent" ? crypto.randomUUID() : ""
 
-  const fontFamily = createMemo(() => {
-    const customTerm = settings.appearance.terminalFont().trim()
-    if (customTerm) return terminalFontFamily(customTerm)
-    return monoFontFamily(settings.appearance.font())
-  })
+  const fontFamily = createMemo(() => terminalFontFamily(settings.appearance.terminalFont()))
 
   const terminalColors = createMemo<TerminalColors>(() => {
     const mode = theme.mode() === "dark" ? "dark" : "light"

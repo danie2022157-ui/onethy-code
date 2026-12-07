@@ -20,6 +20,7 @@ export function CustomizationsSkillsView() {
     selectedId: string | undefined
     showEditor: boolean
     editorMode: "create" | "edit"
+    editingRelativePath: string | undefined
     skillName: string
     skillDescription: string
     skillBody: string
@@ -31,6 +32,7 @@ export function CustomizationsSkillsView() {
     selectedId: undefined,
     showEditor: false,
     editorMode: "create",
+    editingRelativePath: undefined,
     skillName: "",
     skillDescription: "",
     skillBody: "",
@@ -88,6 +90,7 @@ export function CustomizationsSkillsView() {
   const openCreate = () => {
     batch(() => {
       setState("editorMode", "create")
+      setState("editingRelativePath", undefined)
       setState("skillName", "")
       setState("skillDescription", "")
       setState(
@@ -98,9 +101,19 @@ export function CustomizationsSkillsView() {
     })
   }
 
+  const resolveWorkspaceSkillPath = (skillPath: string) => {
+    const dir = location()?.directory
+    if (!dir) return undefined
+    const normSkill = skillPath.replace(/\\/g, "/")
+    const normDir = dir.replace(/\\/g, "/").replace(/\/+$/, "")
+    if (!normSkill.toLowerCase().startsWith(`${normDir.toLowerCase()}/`)) return undefined
+    return normSkill.slice(normDir.length + 1)
+  }
+
   const openEdit = (skill: SkillInfo) => {
     batch(() => {
       setState("editorMode", "edit")
+      setState("editingRelativePath", resolveWorkspaceSkillPath(skill.path))
       setState("skillName", skill.name)
       setState("skillDescription", skill.description ?? "")
       setState("skillBody", skill.content)
@@ -131,7 +144,10 @@ export function CustomizationsSkillsView() {
       : `---\nname: ${slug}\ndescription: ${state.skillDescription.trim() || slug}\n---\n\n${state.skillBody}`
 
     setState("saving", true)
-    const relativePath = `.opencode/skills/${slug}/SKILL.md`
+    const relativePath =
+      state.editorMode === "edit" && state.editingRelativePath
+        ? state.editingRelativePath
+        : `.opencode/skills/${slug}/SKILL.md`
 
     const ok = await ctx.sdk.api.experimental.file
       .write({
@@ -155,12 +171,13 @@ export function CustomizationsSkillsView() {
     if (!ok) return
     setState("showEditor", false)
     showToast({ variant: "success", title: tr("Skill saved", "Skill salva"), description: relativePath })
+    await ctx.sdk.api.location.reload().catch(() => undefined)
     await refresh()
   }
 
   const activateInSession = async (skill: SkillInfo) => {
     const ctx = workbench.activeServerCtx()
-    const sessionID = workbench.activeSessionID()
+    const sessionID = workbench.targetSessionID()
 
     if (!ctx || !sessionID) {
       workbench.insertComposerText(`/${skill.name} `)

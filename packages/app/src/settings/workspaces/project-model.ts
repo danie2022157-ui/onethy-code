@@ -132,9 +132,10 @@ export function createEditProjectModel(props: { project: LocalProject; server: S
       const file = input.files?.[0]
 
       if (file) selectFile(file)
+      input.value = ""
     },
     iconClick() {
-      if (store.iconOverride && store.iconHover) {
+      if (store.iconOverride) {
         setStore("iconOverride", "")
         saveIcon(store.color, "")
 

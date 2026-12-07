@@ -6,7 +6,7 @@ import type { ServerSDK } from "@/runtime/server/client"
 import type { Data } from "@opencode/client/solid"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useLanguage } from "@/runtime/i18n/language"
-import { useSettings } from "@/settings/model"
+import { projectSettingsKey, useSettings } from "@/settings/model"
 import { Persist, persisted, removePersisted } from "@/runtime/persistence/storage"
 import { Persistence } from "@/runtime/persistence/schema"
 import { playSoundById } from "@/shell/notifications/sound"
@@ -280,7 +280,39 @@ export function createServerNotificationState(input: {
     })
   }
 
+  const handlePermissionAsked = (sessionID: string, eventID: string) => {
+    void lookup(sessionID).then((session) => {
+      if (disposed.value || !session) return
+
+      const root = input.data.session.root(sessionID)
+      const rootSession = root === sessionID ? session : input.data.session.get(root)
+      const projectID = rootSession?.projectID ?? session.projectID
+
+      if (settings.permissions.autoApproves(projectSettingsKey(input.sdk.scope, projectID))) return
+
+      const hasOpenTab = sessionIDHasOpenTab(tabs.store, input.key, root)
+
+      if (hasOpenTab && settings.sounds.permissionsEnabled()) {
+        void input.coordinator.sound(`${input.key}\0${eventID}`, () => playSoundById(settings.sounds.permissions()))
+      }
+
+      if (hasOpenTab && settings.notifications.permissions()) {
+        void input.coordinator.system(`${input.key}\0${eventID}`, () =>
+          platform.notify(language.t("notification.permission.title"), rootSession?.title ?? session.title ?? root, () =>
+            openNotificationSession(tabs, input.key, root),
+          ),
+        )
+      }
+    })
+  }
+
   const unsub = input.sdk.event.listen((event) => {
+    if (event.type === "permission.asked") {
+      handlePermissionAsked(event.data.sessionID, event.id)
+
+      return
+    }
+
     if (event.type === "session.execution.failed") {
       handleSessionError(event.data.sessionID, event.id)
 

@@ -2,7 +2,7 @@ import { net, protocol } from "electron"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { documentPolicyHeader, jsCallStacksDocumentPolicy } from "./headers"
-import { rendererHost, rendererProtocol } from "./scheme"
+import { rendererHost, rendererProtocol, resolveRendererRoot } from "./scheme"
 
 /** What a renderer protocol problem is about: the request, and the file or failure behind it. */
 export type ProtocolDetails = {
@@ -53,12 +53,21 @@ export function rendererAssetsServed(options: { quietMs: number; capMs: number }
 export function registerRendererProtocol(rendererRoot: string) {
   if (protocol.isProtocolHandled(rendererProtocol)) return
 
+  const target = resolveRendererRoot(rendererRoot)
+  if (target.overlayCommit) {
+    report("warning", "renderer commit overlay enabled", {
+      url: `${rendererProtocol}://${rendererHost}/`,
+      file: target.root,
+      statusText: target.overlayCommit,
+    })
+  }
+
   protocol.handle(rendererProtocol, async (request) => {
     inflight++
     lastRequest = Date.now()
 
     try {
-      return await serve(request, rendererRoot)
+      return await serve(request, target.root, target.fallbackRoot)
     } finally {
       inflight--
       served++
@@ -66,7 +75,25 @@ export function registerRendererProtocol(rendererRoot: string) {
   })
 }
 
-async function serve(request: Request, rendererRoot: string) {
+async function fetchFromRoot(request: Request, root: string, pathname: string) {
+  const file = path.resolve(root, `.${pathname}`)
+  const rel = path.relative(root, file)
+
+  if (rel.startsWith("..") || path.isAbsolute(rel)) {
+    report("warning", "rejected path", { url: request.url, file })
+    return { file, response: new Response("Not found", { status: 404 }), error: undefined as unknown }
+  }
+
+  try {
+    const range = request.headers.get("range")
+    const response = await net.fetch(pathToFileURL(file).toString(), { headers: range ? { range } : undefined })
+    return { file, response, error: undefined as unknown }
+  } catch (error) {
+    return { file, response: undefined, error }
+  }
+}
+
+async function serve(request: Request, rendererRoot: string, fallbackRoot?: string) {
   const url = new URL(request.url)
 
   if (url.host !== rendererHost) {
@@ -75,34 +102,60 @@ async function serve(request: Request, rendererRoot: string) {
     return new Response("Not found", { status: 404 })
   }
 
-  const file = path.resolve(rendererRoot, `.${decodeURIComponent(url.pathname)}`)
-  const rel = path.relative(rendererRoot, file)
+  const pathname = decodeURIComponent(url.pathname)
+  const primary = await fetchFromRoot(request, rendererRoot, pathname)
 
-  if (rel.startsWith("..") || path.isAbsolute(rel)) {
-    report("warning", "rejected path", { url: request.url, file })
-
-    return new Response("Not found", { status: 404 })
+  if (primary.response && primary.response.status < 400) {
+    return addDocumentPolicy(primary.response, primary.file)
   }
 
-  try {
-    const range = request.headers.get("range")
-    const response = await net.fetch(pathToFileURL(file).toString(), { headers: range ? { range } : undefined })
+  if (fallbackRoot && fallbackRoot !== rendererRoot) {
+    report("warning", "renderer overlay fallback to bundled app.asar", {
+      url: request.url,
+      file: primary.file,
+      status: primary.response?.status,
+      statusText: primary.response?.statusText,
+      error: primary.error instanceof Error ? primary.error : primary.error ? String(primary.error) : undefined,
+    })
 
-    if (response.status >= 400) {
-      report("error", "fetch failed", {
-        url: request.url,
-        file,
-        status: response.status,
-        statusText: response.statusText,
-      })
+    const fallback = await fetchFromRoot(request, fallbackRoot, pathname)
+    if (fallback.response) {
+      if (fallback.response.status >= 400) {
+        report("error", "fetch failed", {
+          url: request.url,
+          file: fallback.file,
+          status: fallback.response.status,
+          statusText: fallback.response.statusText,
+        })
+      }
+      return addDocumentPolicy(fallback.response, fallback.file)
     }
 
-    return addDocumentPolicy(response, file)
-  } catch (error) {
-    report("error", "fetch error", { url: request.url, file, error: error instanceof Error ? error : String(error) })
-
+    report("error", "fetch error", {
+      url: request.url,
+      file: fallback.file,
+      error: fallback.error instanceof Error ? fallback.error : String(fallback.error),
+    })
     return new Response("Not found", { status: 404 })
   }
+
+  if (primary.response) {
+    report("error", "fetch failed", {
+      url: request.url,
+      file: primary.file,
+      status: primary.response.status,
+      statusText: primary.response.statusText,
+    })
+    return addDocumentPolicy(primary.response, primary.file)
+  }
+
+  report("error", "fetch error", {
+    url: request.url,
+    file: primary.file,
+    error: primary.error instanceof Error ? primary.error : String(primary.error),
+  })
+
+  return new Response("Not found", { status: 404 })
 }
 
 function addDocumentPolicy(response: Response, file: string) {

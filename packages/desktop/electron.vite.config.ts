@@ -1,8 +1,19 @@
+import { execFileSync } from "node:child_process"
 import { defineConfig } from "electron-vite"
 import type { Plugin } from "vite"
 import { BetaNotes } from "./script/beta-notes"
 import { pickerPlugin } from "./script/picker"
 import { nodePtyPackage } from "./script/utils"
+
+function resolveBuildCommit() {
+  const fromEnv = process.env.ONETHY_BUILD_COMMIT?.trim()
+  if (fromEnv) return fromEnv
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", windowsHide: true }).trim()
+  } catch {
+    return ""
+  }
+}
 
 function resolveChannel() {
   const raw = process.env.OPENCODE_CHANNEL
@@ -36,6 +47,7 @@ const initialChunk: Plugin = {
 
 export default defineConfig(async ({ command }) => {
   const channel = resolveChannel()
+  const buildCommit = resolveBuildCommit()
   const nodePtyPkg = nodePtyPackage()
 
   // Beta builds carry their commit and recent history for the updater's "What's new in beta"; the dev server carries
@@ -55,6 +67,7 @@ export default defineConfig(async ({ command }) => {
       define: {
         // Local renderer/server mode still uses the dev application identity and updater policy.
         "import.meta.env.OPENCODE_CHANNEL": JSON.stringify(channel === "local" ? "dev" : channel),
+        "import.meta.env.ONETHY_BUILD_COMMIT": JSON.stringify(buildCommit),
       },
       build: {
         minify: command === "build",
@@ -125,6 +138,7 @@ var require = __cjs_mod__.createRequire(import.meta.url);
       define: {
         "import.meta.env.OPENCODE_VERSION": JSON.stringify(process.env.OPENCODE_VERSION),
         "import.meta.env.VITE_OPENCODE_CHANNEL": JSON.stringify(channel),
+        "import.meta.env.ONETHY_BUILD_COMMIT": JSON.stringify(buildCommit),
         "import.meta.env.OPENCODE_COMMIT": betaNotes ? JSON.stringify(betaNotes.sha) : "undefined",
         "import.meta.env.OPENCODE_BETA_NOTES": betaNotes ? JSON.stringify(JSON.stringify(betaNotes)) : "undefined",
         "import.meta.env.OPENCODE_TEST_ONBOARDING": JSON.stringify(

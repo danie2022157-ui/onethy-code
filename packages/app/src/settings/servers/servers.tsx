@@ -12,6 +12,7 @@ import { DialogServer } from "@/servers/connect/dialog"
 import { SettingsList } from "@/settings/list"
 import { ShellSetting } from "@/settings/general/general"
 import { createServerShellController } from "@/settings/general/controllers"
+import { PluginSettingsSections } from "@/runtime/plugin/settings-page-view"
 import type { SettingsServer } from "./inventory"
 import "@/settings/settings.css"
 
@@ -43,6 +44,8 @@ export const SettingsServerGeneral: Component<{ entry: SettingsServer; onAddServ
             </section>
           )}
         </Show>
+
+        <PluginSettingsSections page="servers" />
       </div>
     </>
   )
@@ -92,6 +95,8 @@ export const SettingsServerList: Component<{
             </section>
           )}
         </For>
+
+        <PluginSettingsSections page="servers" />
       </div>
     </>
   )

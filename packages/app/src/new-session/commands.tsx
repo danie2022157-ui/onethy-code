@@ -1,5 +1,4 @@
 import { useDialog } from "@opencode/ui/context/dialog"
-import { useSettingsCommand } from "@/settings/command"
 import { useCommand } from "@/shell/commands/command"
 import { useLanguage } from "@/runtime/i18n/language"
 import { projectSearchCommand } from "@/shell/titlebar/titlebar"
@@ -19,7 +18,6 @@ export function useNewSessionCommands(input: {
   const dialog = useDialog()
   const language = useLanguage()
 
-  useSettingsCommand()
   command.register("palette", () => [
     {
       id: "command.palette",

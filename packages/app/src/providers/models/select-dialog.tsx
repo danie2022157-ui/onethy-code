@@ -461,6 +461,7 @@ function createModelSelectorController(input: {
   onSelect: () => void
 }) {
   const model = input.model ?? useLocal().model
+  const fusion = useFusion()
 
   const scoped = createMemo(() =>
     model.list().filter((item) => (input.provider() ? item.provider.id === input.provider() : true)),
@@ -500,6 +501,7 @@ function createModelSelectorController(input: {
       return value ? modelKey(value) : undefined
     },
     select: (item: ModelItem, variant?: string | null) => {
+      fusion.disable()
       model.set({ modelID: item.id, providerID: item.provider.id }, { recent: true })
 
       if (variant !== undefined) model.variant.set(variant ?? undefined)

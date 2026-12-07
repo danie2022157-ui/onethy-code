@@ -13,6 +13,7 @@ import { blobDataUrl, resolveBlobUrl } from "@/runtime/persistence/drafts"
 import { isAttachment } from "./prompt-parts"
 import type { ModelSelection } from "@/providers/models/selection"
 import { useFusion } from "@/providers/models/fusion"
+import { evaluatePromptComplexity, resolveThinkingVariant } from "@opencode/client/fusion"
 import { parseSlashCommand } from "./client-slash-command"
 
 const submitting = new WeakSet<object>()
@@ -415,12 +416,10 @@ function currentSelection(input: ComposerSubmitInput, promptText?: string): Comp
       if (decision) {
         selection.set({ providerID: decision.providerID, modelID: decision.modelID })
 
-        if (decision.thinking) selection.variant.set(decision.thinking)
-
         return {
           agent,
           model: { providerID: decision.providerID, modelID: decision.modelID },
-          variant: decision.thinking ?? selection.variant.current(),
+          variant: fusion.thinkingRouting() ? decision.thinking : selection.variant.current(),
         }
       }
     }
@@ -430,10 +429,15 @@ function currentSelection(input: ComposerSubmitInput, promptText?: string): Comp
 
   if (!model || !agent) return
 
+  const routedVariant =
+    fusion.thinkingRouting() && promptText !== undefined && input.mode() === "normal"
+      ? resolveThinkingVariant(evaluatePromptComplexity(promptText), Object.keys(model.variants ?? {}))
+      : undefined
+
   return {
     agent,
     model: { modelID: model.id, providerID: model.provider.id },
-    variant: selection.variant.current(),
+    variant: routedVariant ?? selection.variant.current(),
   }
 }
 

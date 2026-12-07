@@ -98,10 +98,28 @@ export const DialogMemoryBank: Component<{
   })
 
   const loadFileContent = async (file: MemoryFileInfo) => {
-    const key = `${scope()}:${file.id}`
+    const activeScope = scope()
+    const key = `${activeScope}:${file.id}`
     setState("loading", true)
 
     try {
+      if (activeScope === "global") {
+        const res = await serverSdk.api.experimental.memory.list()
+        const filesMap = new Map(res.files.map((item) => [item.name, item]))
+
+        for (const item of getMemoryFiles("global")) {
+          const remote = filesMap.get(item.name)
+          const itemKey = `global:${item.id}`
+          const exists = remote?.exists ?? false
+          const text = exists && remote?.content ? remote.content : item.defaultContent
+          setState("contents", itemKey, text)
+          setState("exists", itemKey, exists)
+          setState("modified", itemKey, false)
+        }
+
+        return
+      }
+
       const location = props.directory ? { directory: props.directory } : undefined
       const response = await serverSdk.api.file.read({
         path: file.relativePath,
@@ -148,24 +166,36 @@ export const DialogMemoryBank: Component<{
     setState("modified", key, true)
   }
 
+  const saveFile = async (activeScope: MemoryScope, file: MemoryFileInfo, content: string) => {
+    if (activeScope === "global") {
+      await serverSdk.api.experimental.memory.write({
+        name: file.name,
+        content,
+      })
+
+      return
+    }
+
+    const location = props.directory ? { directory: props.directory } : undefined
+    await serverSdk.api.experimental.file.write({
+      path: file.relativePath,
+      location,
+      payload: new TextEncoder().encode(content),
+    })
+  }
+
   const handleSave = async () => {
     const file = activeFile()
 
     if (!file) return
 
-    const key = `${scope()}:${file.id}`
+    const activeScope = scope()
+    const key = `${activeScope}:${file.id}`
     const content = state.contents[key] ?? file.defaultContent
     setState("saving", true)
 
     try {
-      const location = props.directory ? { directory: props.directory } : undefined
-      const payload = new TextEncoder().encode(content)
-
-      await serverSdk.api.experimental.file.write({
-        path: file.relativePath,
-        location,
-        payload,
-      })
+      await saveFile(activeScope, file, content)
 
       setState("exists", key, true)
       setState("modified", key, false)
@@ -185,39 +215,76 @@ export const DialogMemoryBank: Component<{
     }
   }
 
+  const initializeGlobalFiles = async () => {
+    const res = await serverSdk.api.experimental.memory.list()
+    const existingMap = new Map(res.files.map((item) => [item.name, item]))
+    let created = 0
+
+    for (const file of files()) {
+      const key = `global:${file.id}`
+      const remote = existingMap.get(file.name)
+      const exists = remote?.exists ?? false
+
+      if (!exists) {
+        const content = state.contents[key] ?? file.defaultContent
+        await serverSdk.api.experimental.memory.write({ name: file.name, content })
+        setState("contents", key, content)
+        setState("exists", key, true)
+        setState("modified", key, false)
+        created++
+        continue
+      }
+
+      if (state.contents[key] === undefined) {
+        setState("contents", key, remote?.content || file.defaultContent)
+        setState("exists", key, true)
+        setState("modified", key, false)
+      }
+    }
+
+    return created
+  }
+
+  const initializeProjectFiles = async () => {
+    const location = props.directory ? { directory: props.directory } : undefined
+    const encoder = new TextEncoder()
+    let created = 0
+
+    for (const file of files()) {
+      const key = `project:${file.id}`
+      let exists = state.exists[key]
+
+      if (exists === undefined) {
+        try {
+          await serverSdk.api.file.read({ path: file.relativePath, location })
+          exists = true
+        } catch {
+          exists = false
+        }
+      }
+
+      if (!exists) {
+        await serverSdk.api.experimental.file.write({
+          path: file.relativePath,
+          location,
+          payload: encoder.encode(state.contents[key] ?? file.defaultContent),
+        })
+        setState("contents", key, state.contents[key] ?? file.defaultContent)
+        setState("exists", key, true)
+        setState("modified", key, false)
+        created++
+      }
+    }
+
+    return created
+  }
+
   const handleInitializeAll = async () => {
+    const activeScope = scope()
     setState("initializing", true)
 
     try {
-      const location = props.directory ? { directory: props.directory } : undefined
-      const encoder = new TextEncoder()
-      let created = 0
-
-      for (const file of files()) {
-        const key = `${scope()}:${file.id}`
-        let exists = state.exists[key]
-
-        if (exists === undefined) {
-          try {
-            await serverSdk.api.file.read({ path: file.relativePath, location })
-            exists = true
-          } catch {
-            exists = false
-          }
-        }
-
-        if (!exists) {
-          await serverSdk.api.experimental.file.write({
-            path: file.relativePath,
-            location,
-            payload: encoder.encode(state.contents[key] ?? file.defaultContent),
-          })
-          setState("contents", key, state.contents[key] ?? file.defaultContent)
-          setState("exists", key, true)
-          setState("modified", key, false)
-          created++
-        }
-      }
+      const created = activeScope === "global" ? await initializeGlobalFiles() : await initializeProjectFiles()
 
       showToast({
         title:

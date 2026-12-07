@@ -307,7 +307,12 @@ export const DialogFusionModels: Component<{
                         "bg-v2-overlay-simple-overlay-hover text-v2-text-text-base shadow-sm": selected(),
                         "text-v2-text-text-muted hover:text-v2-text-text-base": !selected(),
                       }}
-                      onClick={() => fusion.setTier(btn.id)}
+                      onClick={() => {
+                        fusion.setTier(btn.id)
+                        const decision = fusion.routeForPrompt("", candidates())
+
+                        if (decision) modelState().set({ providerID: decision.providerID, modelID: decision.modelID })
+                      }}
                     >
                       <TierIcon tier={btn.id} class="size-3.5 shrink-0" />
                       <span>{btn.label}</span>

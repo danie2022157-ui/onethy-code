@@ -1,6 +1,8 @@
 import { useNavigate } from "@solidjs/router"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { useTheme } from "@opencode/ui/theme/context"
+import { ServerProvider } from "@/runtime/server/current"
+import { useGlobal } from "@/runtime/server/runtime"
 import { useCommand } from "@/shell/commands/command"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useOnethyI18n } from "@/runtime/i18n/onethy"
@@ -18,9 +20,59 @@ export function useWorkbenchCommands() {
   const dialog = useDialog()
   const theme = useTheme()
   const platform = usePlatform()
+  const global = useGlobal()
   const openAppearanceSettings = useSettingsDialog("appearance")
   const fusion = useFusion()
   const { tr, locale } = useOnethyI18n()
+
+  const activeServerAndDir = () => {
+    const conn = workbench.activeServer()
+
+    if (!conn) return undefined
+    const dir = workbench.activeDirectory() ?? global.ensureServerCtx(conn).data.location.default().directory
+
+    return { conn, dir }
+  }
+
+  const openMemoryBank = async () => {
+    const target = activeServerAndDir()
+
+    if (!target) {
+      showToast({
+        variant: "error",
+        title: tr("No connected server to open Memory Bank", "Nenhum servidor conectado para abrir o Memory Bank"),
+      })
+
+      return
+    }
+
+    const { DialogMemoryBank } = await import("@/memory-bank/dialog")
+    void dialog.show(() => (
+      <ServerProvider conn={target.conn}>
+        <DialogMemoryBank directory={target.dir} onClose={() => dialog.close()} />
+      </ServerProvider>
+    ))
+  }
+
+  const openCustomProvider = async () => {
+    const target = activeServerAndDir()
+
+    if (!target) {
+      showToast({
+        variant: "error",
+        title: tr("No connected server", "Nenhum servidor conectado"),
+      })
+
+      return
+    }
+
+    const { DialogAddCustomProvider } = await import("@/providers/connect/dialog-custom")
+    void dialog.show(() => (
+      <ServerProvider conn={target.conn}>
+        <DialogAddCustomProvider directory={target.dir} onClose={() => dialog.close()} />
+      </ServerProvider>
+    ))
+  }
 
   const openStatus = async () => {
     const { DialogSystemStatus } = await import("./dialogs/status-dialog")
@@ -326,6 +378,28 @@ export function useWorkbenchCommands() {
       },
     },
     {
+      id: "memory.bank",
+      title: "Persistent Memory Bank",
+      description: tr(
+        "Manage persistent project and global memory (.omnicode/memory-bank/)",
+        "Gerenciar memória persistente do projeto e global (.omnicode/memory-bank/)",
+      ),
+      category: "OnethyCode",
+      slash: "memory",
+      onSelect: openMemoryBank,
+    },
+    {
+      id: "provider.custom",
+      title: tr("Add Custom Provider", "Adicionar Provedor Personalizado"),
+      description: tr(
+        "Connect OpenAI-compatible endpoint (Cosmos, LiteLLM, Ollama, vLLM)",
+        "Conectar endpoint OpenAI-compatible (Cosmos, LiteLLM, Ollama, vLLM)",
+      ),
+      category: "OnethyCode",
+      slash: "custom-provider",
+      onSelect: openCustomProvider,
+    },
+    {
       id: "workbench.agent.omni",
       title: tr("Activate OnethyCode Orchestrator (@omni)", "Ativar Orquestrador OnethyCode (@omni)"),
       category: "OnethyCode",
@@ -334,10 +408,10 @@ export function useWorkbenchCommands() {
     },
     {
       id: "workbench.agent.plan",
-      title: tr("Activate Plan Mode (@plan)", "Ativar Modo Planejamento (@plan)"),
+      title: tr("Activate Plan Mode (@planner)", "Ativar Modo Planejamento (@planner)"),
       category: "OnethyCode",
       slash: "plan",
-      onSelect: () => switchAgent("plan", "Plan Mode", "Plan Mode"),
+      onSelect: () => switchAgent("planner", "Plan Mode", "Plan Mode"),
     },
     {
       id: "workbench.agent.architect",

@@ -1,7 +1,9 @@
+import { Predicate } from "effect"
 import { Icon } from "@opencode/ui/icon"
 import { Switch } from "@opencode/ui/switch"
 import { Tabs } from "@opencode/ui/tabs"
 import { Button } from "@opencode/ui/button"
+import { useDialog } from "@opencode/ui/context/dialog"
 import { useQuery } from "@tanstack/solid-query"
 import {
   type Component,
@@ -16,6 +18,7 @@ import {
 } from "solid-js"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useMcpToggle } from "@/providers/connect/mcp"
+import { DialogMcp } from "@/providers/connect/mcp-dialog"
 import { useWorkspaceLocation } from "@/workspaces/location"
 import { useServerSDK } from "@/runtime/server/client"
 import { useData } from "@/runtime/server/current"
@@ -216,6 +219,7 @@ export const ProjectSettingsExtensions: Component<{
   onSubtab: (value: "mcps" | "plugins" | "skills" | "lsps") => void
 }> = (props) => {
   const language = useLanguage()
+  const dialog = useDialog()
   const serverSDK = useServerSDK()
   const directorySDK = useWorkspaceLocation()
   const data = useData()
@@ -245,9 +249,8 @@ export const ProjectSettingsExtensions: Component<{
       .sort()
   })
 
-  const mcpEnabled = (name: string) =>
+  const mcpServer = (name: string) =>
     data.location.mcp.server.list({ directory: directorySDK().directory })?.find((server) => server.name === name)
-      ?.status.status === "connected"
 
   // Reading `.latest` rethrows a failed fetch, such as the project's plugin list after its folder is deleted, so these
   // lists fall back to empty instead of crashing the page.
@@ -291,21 +294,68 @@ export const ProjectSettingsExtensions: Component<{
 
   const mcpRows = (items: string[]) => (
     <For each={items}>
-      {(name) => (
-        <ExtensionRow icon="mcp" name={name}>
-          <Switch
-            checked={mcpEnabled(name)}
-            disabled={toggleMcp.isPending && toggleMcp.variables === name}
-            hideLabel
-            onChange={() => {
-              if (toggleMcp.isPending) return
-              toggleMcp.mutate(name)
-            }}
-          >
-            {name}
-          </Switch>
-        </ExtensionRow>
-      )}
+      {(name) => {
+        const item = () => mcpServer(name)
+        const status = () => item()?.status.status ?? "disabled"
+        const busy = () => {
+          const target = toggleMcp.isPending ? toggleMcp.variables : undefined
+
+          return (Predicate.isString(target) ? target : target?.name) === name
+        }
+
+        return (
+          <ExtensionRow icon="mcp" name={name}>
+            <div class="settings-extension-trailing">
+              <span class="settings-mcp-status" title={status()}>
+                <span class="mcp-status-dot" data-status={status()} aria-hidden="true" />
+              </span>
+              <Show when={status() === "failed"}>
+                <Button
+                  size="small"
+                  variant="ghost-muted"
+                  class="mcp-status-action"
+                  aria-label={language.t("dialog.mcp.error.viewLabel", { name })}
+                  onClick={() =>
+                    dialog.show(() => <DialogMcp directory={directorySDK().directory} server={name} />)
+                  }
+                >
+                  {language.t("dialog.mcp.error.view")}
+                </Button>
+              </Show>
+              <Show
+                when={status() === "needs_auth" && item()?.integrationID}
+                fallback={
+                  <Switch
+                    checked={status() !== "disabled"}
+                    disabled={status() === "pending" || busy()}
+                    hideLabel
+                    onChange={(enabled) => {
+                      if (toggleMcp.isPending) return
+                      toggleMcp.mutate({ name, enabled })
+                    }}
+                  >
+                    {name}
+                  </Switch>
+                }
+              >
+                <Button
+                  size="small"
+                  variant="ghost-muted"
+                  class="mcp-status-action"
+                  disabled={busy()}
+                  aria-busy={busy()}
+                  aria-label={language.t("dialog.mcp.signIn.open", { name })}
+                  onClick={() => {
+                    if (!toggleMcp.isPending) toggleMcp.mutate(name)
+                  }}
+                >
+                  {language.t(busy() ? "dialog.mcp.signingIn" : "dialog.mcp.signIn")}
+                </Button>
+              </Show>
+            </div>
+          </ExtensionRow>
+        )
+      }}
     </For>
   )
 

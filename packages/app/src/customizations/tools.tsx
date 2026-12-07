@@ -4,19 +4,20 @@ import type { PermissionSavedInfo, SessionStatsInfo } from "@opencode/client/pro
 import { Button } from "@opencode/ui/button"
 import { Loader } from "@opencode/ui/loader"
 import { useOnethyI18n } from "@/runtime/i18n/onethy"
+import { showToast } from "@/shell/notifications/toast"
 import { useWorkbench } from "@/workbench/state"
 import { ToolsWrenchIcon } from "@/agents-window/icons"
 import { ManagementPageShell } from "./page-shell"
 
 const CORE_TOOLS = [
-  { name: "read", category: "Filesystem", descEn: "Read workspace files and media", descPt: "Ler arquivos e mídias do workspace" },
-  { name: "edit", category: "Filesystem", descEn: "Apply targeted file edits", descPt: "Aplicar edições cirúrgicas em arquivos" },
-  { name: "write", category: "Filesystem", descEn: "Create or overwrite workspace files", descPt: "Criar ou sobrescrever arquivos" },
-  { name: "bash", category: "Execution", descEn: "Execute shell commands with permissions", descPt: "Executar comandos shell com permissões" },
-  { name: "glob", category: "Search", descEn: "Fast file discovery by pattern", descPt: "Busca rápida de arquivos por padrão" },
-  { name: "grep", category: "Search", descEn: "Regex code search across workspace", descPt: "Pesquisa regex no código" },
-  { name: "webfetch", category: "Network", descEn: "Fetch web documentation and URLs", descPt: "Buscar documentação e páginas web" },
-  { name: "task", category: "Agents", descEn: "Delegate work to specialist subagents", descPt: "Delegar tarefas para subagentes especialistas" },
+  { name: "read", aliases: ["read"], category: "Filesystem", descEn: "Read workspace files and media", descPt: "Ler arquivos e mídias do workspace" },
+  { name: "edit", aliases: ["edit"], category: "Filesystem", descEn: "Apply targeted file edits", descPt: "Aplicar edições cirúrgicas em arquivos" },
+  { name: "write", aliases: ["write"], category: "Filesystem", descEn: "Create or overwrite workspace files", descPt: "Criar ou sobrescrever arquivos" },
+  { name: "shell", aliases: ["shell", "bash"], category: "Execution", descEn: "Execute shell commands with permissions", descPt: "Executar comandos shell com permissões" },
+  { name: "glob", aliases: ["glob"], category: "Search", descEn: "Fast file discovery by pattern", descPt: "Busca rápida de arquivos por padrão" },
+  { name: "grep", aliases: ["grep"], category: "Search", descEn: "Regex code search across workspace", descPt: "Pesquisa regex no código" },
+  { name: "webfetch", aliases: ["webfetch"], category: "Network", descEn: "Fetch web documentation and URLs", descPt: "Buscar documentação e páginas web" },
+  { name: "subagent", aliases: ["subagent", "task"], category: "Agents", descEn: "Delegate work to specialist subagents", descPt: "Delegar tarefas para subagentes especialistas" },
 ] as const
 
 export function CustomizationsToolsView() {
@@ -28,11 +29,13 @@ export function CustomizationsToolsView() {
     stats: SessionStatsInfo | undefined
     savedPermissions: readonly PermissionSavedInfo[]
     loading: boolean
+    revokingId: string | undefined
   }>({
     query: "",
     stats: undefined,
     savedPermissions: [],
     loading: false,
+    revokingId: undefined,
   })
 
   const location = createMemo(() => {
@@ -64,9 +67,9 @@ export function CustomizationsToolsView() {
       ctx.sdk.api.experimental.session
         .stats({ tools: "detail", project: projectId })
         .catch(() => undefined),
-      projectId
-        ? ctx.sdk.api.permission.saved.list({ projectID: projectId }).catch(() => [] as PermissionSavedInfo[])
-        : Promise.resolve([] as PermissionSavedInfo[]),
+      ctx.sdk.api.permission.saved
+        .list({ projectID: projectId ?? "global" })
+        .catch(() => [] as PermissionSavedInfo[]),
     ])
 
     batch(() => {
@@ -74,6 +77,32 @@ export function CustomizationsToolsView() {
       setState("savedPermissions", saved)
       setState("loading", false)
     })
+  }
+
+  const revokePermission = async (entry: PermissionSavedInfo) => {
+    const ctx = workbench.activeServerCtx()
+
+    if (!ctx || state.revokingId) return
+    setState("revokingId", entry.id)
+
+    const ok = await ctx.sdk.api.permission.saved
+      .remove({ id: entry.id })
+      .then(() => true)
+      .catch((err) => {
+        showToast({
+          variant: "error",
+          title: tr("Failed to revoke permission", "Falha ao revogar permissão"),
+          description: err instanceof Error ? err.message : String(err),
+        })
+
+        return false
+      })
+
+    setState("revokingId", undefined)
+
+    if (!ok) return
+    setState("savedPermissions", (prev) => prev.filter((item) => item.id !== entry.id))
+    showToast({ variant: "default", title: tr("Permission rule revoked", "Regra de permissão revogada") })
   }
 
   createEffect(() => {
@@ -166,7 +195,8 @@ export function CustomizationsToolsView() {
         <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           <For each={filteredCore()}>
             {(tool) => {
-              const metrics = () => usageByTool().get(tool.name)
+              const metrics = () =>
+                tool.aliases.map((alias) => usageByTool().get(alias)).find((entry) => entry !== undefined)
 
               return (
                 <div data-slot="agents-mgmt-card" class="flex flex-col gap-1.5 p-3.5">
@@ -260,6 +290,47 @@ export function CustomizationsToolsView() {
                   />
                   <span class="font-medium text-v2-text-text-base">{mcp.name}</span>
                   <span class="text-[11px] text-v2-text-text-faint">{mcp.status.status}</span>
+                </div>
+              )}
+            </For>
+          </div>
+        </Show>
+      </section>
+
+      {/* Saved Permission Rules */}
+      <section data-slot="agents-mgmt-card" class="flex flex-col gap-2.5 p-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-[13.5px] font-semibold text-v2-text-text-base">
+            {tr("Saved Permission Rules", "Regras de Permissão Salvas")}
+          </h2>
+          <span data-slot="agents-badge">{state.savedPermissions.length}</span>
+        </div>
+        <Show
+          when={state.savedPermissions.length > 0}
+          fallback={
+            <div class="text-[12px] text-v2-text-text-faint">
+              {tr("No persisted permission rules for this workspace.", "Nenhuma regra de permissão salva neste workspace.")}
+            </div>
+          }
+        >
+          <div class="flex flex-col gap-1.5">
+            <For each={state.savedPermissions}>
+              {(perm) => (
+                <div class="flex items-center justify-between gap-2 rounded-md border border-v2-border-border-muted bg-v2-background-bg-base px-3 py-2 text-[12px]">
+                  <div class="min-w-0">
+                    <span class="font-mono font-semibold text-v2-text-text-base">{perm.action}</span>
+                    <span class="mx-1.5 text-v2-text-text-faint">·</span>
+                    <span class="truncate font-mono text-v2-text-text-muted">{perm.resource}</span>
+                  </div>
+                  <Button
+                    variant="ghost-muted"
+                    size="small"
+                    class="text-v2-state-fg-danger"
+                    disabled={state.revokingId === perm.id}
+                    onClick={() => void revokePermission(perm)}
+                  >
+                    {tr("Revoke", "Revogar")}
+                  </Button>
                 </div>
               )}
             </For>

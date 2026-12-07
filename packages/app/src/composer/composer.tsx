@@ -1,11 +1,9 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js"
 import { createMediaQuery } from "@solid-primitives/media"
-import { Schema } from "effect"
 import { useNavigate } from "@solidjs/router"
 import { Button } from "@opencode/ui/button"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { Icon } from "@opencode/ui/icon"
-import { IconButton } from "@opencode/ui/icon-button"
 import { Keybind } from "@opencode/ui/keybind"
 import { Menu } from "@opencode/ui/menu"
 import { Slash } from "@opencode/ui/slash"
@@ -19,19 +17,13 @@ import { useFusion } from "@/providers/models/fusion"
 import { formatKeybind, useCommand } from "@/shell/commands/command"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useOnethyI18n } from "@/runtime/i18n/onethy"
-import { useSettings } from "@/settings/model"
-import { Persist, persisted } from "@/runtime/persistence/storage"
-import { Persistence } from "@/runtime/persistence/schema"
+import { projectSettingsKey, useSettings } from "@/settings/model"
+import { useWorkbench } from "@/workbench/state"
 import { showToast } from "@/shell/notifications/toast"
 import { AutopilotSparkIcon } from "@/agents-window/icons"
 import type { FusionTier } from "@opencode/client/fusion"
 import type { ComposerModel } from "./model"
 import type { ComposerModelLabel } from "./model-label"
-
-const composerModePersistence = Persistence.withInitial(
-  Persistence.struct({ mode: Schema.Literals(["simple", "advanced"]) }),
-  { mode: "simple" },
-)
 
 export function Composer(props: {
   class?: string
@@ -44,7 +36,6 @@ export function Composer(props: {
   const command = useCommand()
   const language = useLanguage()
   const { tr } = useOnethyI18n()
-  const [mode, setMode] = persisted(Persist.global("composer.mode.v1"), composerModePersistence, { mode: "simple" })
 
   const modelName = () => {
     const preview = props.model.model.preview
@@ -101,19 +92,13 @@ export function Composer(props: {
         suggestionBoundary={props.suggestionBoundary}
         extraAddMenuItems={
           <>
-            <Menu.Item onSelect={openFusionMatrix} shortcut="/fusion">
-              <span class="inline-flex items-center gap-2">
-                <BoltIcon class="size-3.5 text-v2-icon-icon-muted" />
-                <span>Onethy Fusion Matrix</span>
-              </span>
-            </Menu.Item>
             <Menu.Item onSelect={openMemoryBank} shortcut="/memory">
               <span class="inline-flex items-center gap-2">
                 <Icon name="outline-brain" size="small" class="text-v2-icon-icon-muted" />
                 <span>Memory Bank (.omnicode)</span>
               </span>
             </Menu.Item>
-            <Menu.Item onSelect={openCustomProvider} shortcut="/connect">
+            <Menu.Item onSelect={openCustomProvider} shortcut="/custom-provider">
               <span class="inline-flex items-center gap-2">
                 <Icon name="outline-globe-plus" size="small" class="text-v2-icon-icon-muted" />
                 <span>{tr("Custom Provider", "Provedor Personalizado")}</span>
@@ -134,79 +119,34 @@ export function Composer(props: {
               onClose={props.model.restoreFocus}
               onUnpaidClick={() => dialog.show(() => <DialogSelectModelUnpaid model={props.model.model.selection} />)}
             />
-            <Tooltip
-              placement="top"
-              value={
-                mode.mode === "simple"
-                  ? language.t("composer.mode.simple.description")
-                  : language.t("composer.mode.advanced.description")
-              }
-            >
-              <Button
-                data-action="composer-mode-toggle"
-                type="button"
-                variant="ghost-muted"
-                size="normal"
-                style={{ height: "28px" }}
-                class="shrink-0 gap-1 !px-2 ![font-weight:460]"
-                aria-label={language.t("composer.mode.toggle")}
-                onMouseDown={(event: MouseEvent) => event.preventDefault()}
-                onClick={() => setMode("mode", mode.mode === "simple" ? "advanced" : "simple")}
-              >
-                <span class="truncate leading-5">
-                  {mode.mode === "simple"
-                    ? language.t("composer.mode.simple")
-                    : language.t("composer.mode.advanced")}
-                </span>
-              </Button>
-            </Tooltip>
+            <ComposerFusionControl
+              model={props.model.model.selection}
+              onOpenMatrix={openFusionMatrix}
+            />
           </>
         }
         extraControls={
-          <Show when={mode.mode === "advanced"}>
-            <>
-              <ComposerEffortControl
-                loading={props.model.model.loading}
-                preview={props.model.model.preview}
-                model={props.model.model.selection}
-                keybind={command.keybindParts("model.variant.cycle")}
-                onChooseModel={() => {
-                  if (!props.model.model.paid && props.model.model.selection.list().length === 0) {
-                    void dialog.show(() => <DialogSelectModelUnpaid model={props.model.model.selection} />)
+          <>
+            <ComposerEffortControl
+              loading={props.model.model.loading}
+              preview={props.model.model.preview}
+              model={props.model.model.selection}
+              keybind={command.keybindParts("model.variant.cycle")}
+              onChooseModel={() => {
+                if (!props.model.model.paid && props.model.model.selection.list().length === 0) {
+                  void dialog.show(() => <DialogSelectModelUnpaid model={props.model.model.selection} />)
 
-                    return
-                  }
+                  return
+                }
 
-                  void dialog.show(
-                    () => <DialogSelectModel model={props.model.model.selection} />,
-                    props.model.restoreFocus,
-                  )
-                }}
-              />
-              <ComposerAutopilotControl />
-              <ComposerFusionControl
-                model={props.model.model.selection}
-                onOpenMatrix={openFusionMatrix}
-              />
-            </>
-          </Show>
-        }
-        extraActions={
-          <Show when={mode.mode === "advanced"}>
-            <Tooltip placement="top" value="Memory Bank (/memory)">
-              <IconButton
-                data-action="composer-memory-bank"
-                type="button"
-                variant="ghost-muted"
-                size="normal"
-                class="size-7 rounded-md"
-                icon={<Icon name="outline-brain" size="small" />}
-                aria-label="Memory Bank"
-                onMouseDown={(event: MouseEvent) => event.preventDefault()}
-                onClick={openMemoryBank}
-              />
-            </Tooltip>
-          </Show>
+                void dialog.show(
+                  () => <DialogSelectModel model={props.model.model.selection} />,
+                  props.model.restoreFocus,
+                )
+              }}
+            />
+            <ComposerAutopilotControl />
+          </>
         }
       />
     </div>
@@ -294,7 +234,9 @@ function ComposerEffortControl(props: {
             class={isCustomEffort() ? "shrink-0 text-v2-state-fg-info" : "shrink-0 text-v2-icon-icon-muted"}
           />
           <span class="truncate leading-5">
-            {tr("Effort", "Esforço")}: {formatEffortLabel(current(), tr)}
+            {current() === "default" && fusion.thinkingRouting()
+              ? tr("Auto", "Auto")
+              : formatEffortLabel(current(), tr)}
           </span>
           <span class="-ms-0.5 -me-1 flex shrink-0">
             <Icon name="chevron-down" />
@@ -365,13 +307,34 @@ function ComposerEffortControl(props: {
 
 function ComposerAutopilotControl() {
   const settings = useSettings()
+  const workbench = useWorkbench()
   const navigate = useNavigate()
   const { tr } = useOnethyI18n()
 
-  const autoApprove = () => settings.permissions.autoApproveDefault()
+  const activeProjectKey = createMemo(() => {
+    const ctx = workbench.activeServerCtx()
+
+    if (!ctx) return undefined
+
+    const activeDir = workbench.activeDirectory()
+    const projectID =
+      workbench.activeSession()?.projectID ??
+      (activeDir ? ctx.projects.forDirectory(activeDir)?.id : undefined) ??
+      "global"
+
+    return projectSettingsKey(ctx.sdk.scope, projectID)
+  })
+
+  const autoApprove = () => settings.permissions.autoApproves(activeProjectKey())
 
   const setMode = (enabled: boolean) => {
     settings.permissions.setAutoApproveDefault(enabled)
+    const project = activeProjectKey()
+
+    if (project && settings.permissions.autoApproveOverride(project) !== undefined) {
+      settings.permissions.setAutoApproveOverride(project, undefined)
+    }
+
     showToast({
       variant: "default",
       title: enabled
@@ -399,16 +362,17 @@ function ComposerAutopilotControl() {
           class="gap-1.5 ![font-weight:460]"
           aria-label={tr("Autopilot and permissions mode", "Modo Autopilot e permissões")}
         >
-          <AutopilotSparkIcon class="size-3.5 shrink-0 text-v2-icon-icon-muted" />
-          <span class="text-v2-text-text-muted">{tr("Autopilot", "Autopilot")}</span>
+          <AutopilotSparkIcon
+            class={`size-3.5 shrink-0 ${autoApprove() ? "text-v2-text-text-accent" : "text-v2-icon-icon-muted"}`}
+          />
           <span
-            class="text-[11.5px] font-medium"
+            class="truncate leading-5 font-medium"
             classList={{
               "text-v2-text-text-accent": autoApprove(),
-              "text-v2-text-text-faint": !autoApprove(),
+              "text-v2-text-text-muted": !autoApprove(),
             }}
           >
-            {autoApprove() ? tr("Allow all", "Permitir tudo") : tr("Ask", "Perguntar")}
+            {autoApprove() ? tr("Autopilot", "Autopilot") : tr("Ask", "Perguntar")}
           </span>
         </Menu.Trigger>
         <Menu.Portal>
@@ -488,7 +452,9 @@ function ComposerFusionControl(props: {
   const buttonLabel = () => {
     if (!fusion.enabled()) return "Auto"
 
-    return `${fusion.modeName(candidates())} · ${fusion.tierLabel(undefined, locale())}`
+    const modeName = fusion.modeName(candidates()) === "Omni Fusion" ? "Fusion" : "Auto"
+
+    return `${modeName} · ${fusion.tierLabel(undefined, locale())}`
   }
 
   return (
@@ -579,20 +545,6 @@ function ComposerFusionControl(props: {
               </Menu.RadioItem>
             </Menu.RadioGroup>
             <Menu.Separator />
-            <Menu.Item onSelect={() => fusion.toggleThinkingRouting()}>
-              <span class="inline-flex items-center gap-2">
-                <Icon
-                  name={fusion.thinkingRouting() ? "circle-check" : "outline-brain"}
-                  size="small"
-                  class={fusion.thinkingRouting() ? "text-v2-text-text-accent" : "text-v2-icon-icon-muted"}
-                />
-                <span>
-                  {fusion.thinkingRouting()
-                    ? tr("Thinking Routing: Enabled", "Thinking Routing: Ativado")
-                    : tr("Thinking Routing: Disabled", "Thinking Routing: Desativado")}
-                </span>
-              </span>
-            </Menu.Item>
             <Menu.Item onSelect={props.onOpenMatrix}>
               <span class="inline-flex items-center gap-2">
                 <Icon name="dot-grid" size="small" class="text-v2-icon-icon-muted" />

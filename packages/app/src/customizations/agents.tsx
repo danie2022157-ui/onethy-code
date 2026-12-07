@@ -61,9 +61,9 @@ export function CustomizationsAgentsView() {
 
     const [agentList, savedList] = await Promise.all([
       ctx.sdk.api.agent.list({ location: loc }).then((res) => res.data).catch(() => [] as AgentInfo[]),
-      projectId
-        ? ctx.sdk.api.permission.saved.list({ projectID: projectId }).catch(() => [] as PermissionSavedInfo[])
-        : Promise.resolve([] as PermissionSavedInfo[]),
+      ctx.sdk.api.permission.saved
+        .list({ projectID: projectId ?? "global" })
+        .catch(() => [] as PermissionSavedInfo[]),
     ])
 
     batch(() => {
@@ -140,6 +140,7 @@ export function CustomizationsAgentsView() {
       setState("createSystem", "")
     })
     showToast({ variant: "success", title: tr("Custom agent saved", "Agente customizado salvo"), description: relativePath })
+    await ctx.sdk.api.location.reload().catch(() => undefined)
     await loadAll()
   }
 

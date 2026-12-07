@@ -249,6 +249,9 @@ import type {
   ExperimentalPersistentPtyRemoveOutput,
   ExperimentalPersistentPtyConnectTokenInput,
   ExperimentalPersistentPtyConnectTokenOutput,
+  ExperimentalMemoryListOutput,
+  ExperimentalMemoryWriteInput,
+  ExperimentalMemoryWriteOutput,
   ExperimentalScheduleCreateInput,
   ExperimentalScheduleCreateOutput,
   ExperimentalScheduleListInput,
@@ -1671,6 +1674,17 @@ const EndpointExperimentalPersistentPtyConnectToken =
       ),
     )
 
+const EndpointExperimentalMemoryList = (raw: RawClient["server.experimental"]) => () =>
+  preserveEffect<ExperimentalMemoryListOutput>()(raw["memory.list"]({}).pipe(Effect.mapError(mapClientError)))
+
+const EndpointExperimentalMemoryWrite =
+  (raw: RawClient["server.experimental"]) => (input: ExperimentalMemoryWriteInput) =>
+    preserveEffect<ExperimentalMemoryWriteOutput>()(
+      raw["memory.write"]({ payload: { name: input["name"], content: input["content"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
 const EndpointExperimentalScheduleCreate =
   (raw: RawClient["server.experimental"]) => (input: ExperimentalScheduleCreateInput) =>
     preserveEffect<ExperimentalScheduleCreateOutput>()(
@@ -1761,6 +1775,7 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
     remove: EndpointExperimentalPersistentPtyRemove(raw),
     connectToken: EndpointExperimentalPersistentPtyConnectToken(raw),
   },
+  memory: { list: EndpointExperimentalMemoryList(raw), write: EndpointExperimentalMemoryWrite(raw) },
   schedule: {
     create: EndpointExperimentalScheduleCreate(raw),
     list: EndpointExperimentalScheduleList(raw),

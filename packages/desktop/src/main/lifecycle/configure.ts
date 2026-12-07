@@ -23,6 +23,7 @@ export function configureApplication() {
   process.env.OPENCODE_THEME ??= "onethy"
   process.env.OPENCODE_DESKTOP_DISABLE_AUTO_UPDATER ??= "1"
   process.env.OPENCODE_DISABLE_EMBEDDED_WEB_UI = "true"
+  if (import.meta.env.ONETHY_BUILD_COMMIT) process.env.ONETHY_BUILD_COMMIT ??= import.meta.env.ONETHY_BUILD_COMMIT
 
   app.setName(APP_NAME)
   app.setAppUserModelId(APP_ID)

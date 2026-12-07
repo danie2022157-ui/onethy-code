@@ -5,6 +5,7 @@ import { useDialog } from "@opencode/ui/context/dialog"
 import { Titlebar } from "@/shell/titlebar/titlebar"
 import { ToastRegion } from "@/shell/notifications/toast"
 import { UploadToastHost } from "@/composer/attachments/uploads"
+import { useSettingsCommand } from "@/settings/command"
 import { useSettingsSurface } from "@/settings/surface"
 import { useSettings } from "@/settings/model"
 import { PluginServerCover } from "@/runtime/plugin/server-shell"
@@ -38,6 +39,7 @@ export default function Layout(props: ParentProps) {
 
 function ShellContent(props: ParentProps) {
   useWorkbenchCommands()
+  useSettingsCommand()
   const settings = useSettingsSurface()
   const navigate = useNavigate()
   const preferences = useSettings()

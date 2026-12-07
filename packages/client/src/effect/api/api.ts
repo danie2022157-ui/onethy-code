@@ -2438,6 +2438,22 @@ export type ExperimentalPersistentPtyConnectTokenOperation<E = never> = (
   input: ExperimentalPersistentPtyConnectTokenInput,
 ) => Effect.Effect<ExperimentalPersistentPtyConnectTokenOutput, E>
 
+export type ExperimentalMemoryListOutput = {
+  readonly files: ReadonlyArray<{
+    readonly id: string
+    readonly name: string
+    readonly exists: boolean
+    readonly content: string
+  }>
+}
+export type ExperimentalMemoryListOperation<E = never> = () => Effect.Effect<ExperimentalMemoryListOutput, E>
+
+export type ExperimentalMemoryWriteInput = { readonly name: string; readonly content: string }
+export type ExperimentalMemoryWriteOutput = { readonly name: string; readonly exists: boolean }
+export type ExperimentalMemoryWriteOperation<E = never> = (
+  input: ExperimentalMemoryWriteInput,
+) => Effect.Effect<ExperimentalMemoryWriteOutput, E>
+
 export type ExperimentalScheduleCreateInput = {
   readonly sessionID: Session.ID
   readonly name?: string | undefined
@@ -2526,6 +2542,10 @@ export interface ExperimentalApi<E = never> {
     readonly snapshot: ExperimentalPersistentPtySnapshotOperation<E>
     readonly remove: ExperimentalPersistentPtyRemoveOperation<E>
     readonly connectToken: ExperimentalPersistentPtyConnectTokenOperation<E>
+  }
+  readonly memory: {
+    readonly list: ExperimentalMemoryListOperation<E>
+    readonly write: ExperimentalMemoryWriteOperation<E>
   }
   readonly schedule: {
     readonly create: ExperimentalScheduleCreateOperation<E>

@@ -20,9 +20,10 @@ const WORKSPACE_INSTRUCTION_FILES: readonly InstructionTarget[] = [
   { id: "agents-md", label: "AGENTS.md", path: "AGENTS.md", scope: "project" },
   { id: "claude-md", label: "CLAUDE.md", path: "CLAUDE.md", scope: "project" },
   { id: "opencode-instructions", label: ".opencode/instructions.md", path: ".opencode/instructions.md", scope: "project" },
-  { id: "mb-brief", label: "Memory Bank · projectbrief.md", path: ".omnicode/memory-bank/projectbrief.md", scope: "memory" },
-  { id: "mb-active", label: "Memory Bank · activeContext.md", path: ".omnicode/memory-bank/activeContext.md", scope: "memory" },
-  { id: "mb-patterns", label: "Memory Bank · systemPatterns.md", path: ".omnicode/memory-bank/systemPatterns.md", scope: "memory" },
+  { id: "mb-brief", label: "Memory Bank · project-brief.md", path: ".omnicode/memory-bank/project-brief.md", scope: "memory" },
+  { id: "mb-active", label: "Memory Bank · active-context.md", path: ".omnicode/memory-bank/active-context.md", scope: "memory" },
+  { id: "mb-patterns", label: "Memory Bank · system-patterns.md", path: ".omnicode/memory-bank/system-patterns.md", scope: "memory" },
+  { id: "mb-tech", label: "Memory Bank · tech-context.md", path: ".omnicode/memory-bank/tech-context.md", scope: "memory" },
 ]
 
 export function CustomizationsInstructionsView() {
@@ -93,7 +94,7 @@ export function CustomizationsInstructionsView() {
 
   const loadSessionEntries = async () => {
     const ctx = workbench.activeServerCtx()
-    const sessionID = workbench.activeSessionID()
+    const sessionID = workbench.targetSessionID()
 
     if (!ctx || !sessionID) {
       setState("sessionEntries", [])
@@ -118,7 +119,7 @@ export function CustomizationsInstructionsView() {
   })
 
   createEffect(() => {
-    void workbench.activeSessionID()
+    void workbench.targetSessionID()
     void loadSessionEntries()
   })
 
@@ -159,7 +160,7 @@ export function CustomizationsInstructionsView() {
   const addSessionEntry = async (event: SubmitEvent) => {
     event.preventDefault()
     const ctx = workbench.activeServerCtx()
-    const sessionID = workbench.activeSessionID()
+    const sessionID = workbench.targetSessionID()
     const key = state.newKey.trim()
     const value = state.newValue.trim()
 
@@ -191,7 +192,7 @@ export function CustomizationsInstructionsView() {
 
   const removeSessionEntry = async (key: string) => {
     const ctx = workbench.activeServerCtx()
-    const sessionID = workbench.activeSessionID()
+    const sessionID = workbench.targetSessionID()
 
     if (!ctx || !sessionID) return
     await ctx.sdk.api.experimental.session.instructions.entry.remove({ sessionID, key }).catch(() => undefined)
@@ -293,7 +294,7 @@ export function CustomizationsInstructionsView() {
               {tr("Active Session Instruction Entries", "Entradas de Instrução da Sessão Ativa")}
             </h2>
             <p class="text-[11.5px] text-v2-text-text-muted">
-              {workbench.activeSessionID()
+              {workbench.targetSessionID()
                 ? tr("Injected dynamically into the currently open session.", "Injetadas dinamicamente na sessão aberta atual.")
                 : tr("Open an active session to view and attach per-session instruction entries.", "Abra uma sessão ativa para gerenciar instruções por sessão.")}
             </p>
@@ -301,7 +302,7 @@ export function CustomizationsInstructionsView() {
           <span data-slot="agents-badge">{state.sessionEntries.length}</span>
         </div>
 
-        <Show when={workbench.activeSessionID()}>
+        <Show when={workbench.targetSessionID()}>
           <form class="flex flex-wrap gap-2" onSubmit={(e) => void addSessionEntry(e)}>
             <input
               type="text"

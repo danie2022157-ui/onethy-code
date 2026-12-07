@@ -296,7 +296,7 @@ export const settingsPersistence = Persistence.migrate(
 export const defaultSettings: Settings = {
   general: {
     timelineDetail: { ...timelinePresets[2].value },
-    showCustomAgents: false,
+    showCustomAgents: true,
     showTurnDiffs: false,
     backgroundActivity: "left",
     timelineWidth: "comfortable",
@@ -506,6 +506,12 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
           return Object.entries(store.permissions?.autoApproveProjects ?? {}).some(
             ([key, value]) => value && key.startsWith(prefix),
           )
+        },
+        // Whether any project on the server explicitly overrides the auto-approve default.
+        hasProjectOverride(scope: ServerScope) {
+          const prefix = ScopedKey.prefix(scope)
+
+          return Object.keys(store.permissions?.autoApproveProjects ?? {}).some((key) => key.startsWith(prefix))
         },
       },
       workspaces: {

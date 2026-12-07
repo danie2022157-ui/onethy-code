@@ -10,6 +10,7 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useGlobal } from "@/runtime/server/runtime"
 import { ProjectIcon } from "@/shell/layout/project-icon"
+import { isNeutralProject } from "@/workspaces/neutral"
 import { useCommand } from "@/shell/commands/command"
 import { useSettingsServers } from "./servers/inventory"
 import { useSettingsSurface } from "./surface"
@@ -262,7 +263,7 @@ export function createSettingsSearchCatalog() {
       return {
         ...server,
         connected: context?.sdk.connection.status() === "connected",
-        projects: context ? context.projects.list() : [],
+        projects: context ? context.projects.list().filter((project) => !isNeutralProject(context, project)) : [],
       }
     }),
   )
@@ -272,7 +273,7 @@ export function createSettingsSearchCatalog() {
       servers: inventory(),
       selected: surface.server()?.key,
       desktop: platform.platform === "desktop",
-      browser: platform.platform === "desktop",
+      browser: platform.platform === "web",
       mobile: mobile(),
       translate: language.t,
       plugins: surface.plugins.items(),
