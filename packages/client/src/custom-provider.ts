@@ -132,7 +132,7 @@ export async function fetchModelsFromEndpoint(baseURL: string, apiKey?: string):
 
   const baseHeaders: Record<string, string> = {
     Accept: "application/json",
-    "User-Agent": "OnethyCode/2.2.7",
+    "User-Agent": "OnethyCode/2.2.8",
   }
 
   const headerStrategies: Record<string, string>[] = cleanKey
