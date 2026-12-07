@@ -148,7 +148,7 @@ async function main() {
   const timings: Array<{ label: string; ms: number }> = []
 
   const rootPkg: { readonly version?: string } = await Bun.file(path.join(root, "package.json")).json()
-  const version = rootPkg.version ?? "2.2.6"
+  const version = rootPkg.version ?? "2.2.7"
 
   const baseEnv: NodeJS.ProcessEnv = withBunOnPath({
     ...process.env,

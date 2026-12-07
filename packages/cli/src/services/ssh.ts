@@ -403,7 +403,7 @@ function archiveBaseUrl() {
 function remoteServerVersion(rawVersion: string) {
   const match = /[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?/.exec(rawVersion)
 
-  return match?.[0] ?? "2.2.6"
+  return match?.[0] ?? "2.2.7"
 }
 
 export async function connectSshServer(destination: string, rawVersion: string) {
