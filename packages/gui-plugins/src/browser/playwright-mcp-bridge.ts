@@ -389,6 +389,31 @@ export async function handleMcpMessage(
   })
 }
 
+/** Build the token POST URL and authenticated WebSocket URL using deepObject `location[directory]`. */
+export function buildBridgeUrls(input: {
+  readonly serverUrl: string
+  readonly name: string
+  readonly directory: string
+  readonly workspace?: string
+  readonly ticket?: string
+}) {
+  const base = input.serverUrl.replace(/\/+$/, "")
+  const tokenParams = new URLSearchParams({ name: input.name })
+  tokenParams.set("location[directory]", input.directory)
+  if (input.workspace) tokenParams.set("workspace", input.workspace)
+
+  const wsParams = new URLSearchParams({ name: input.name })
+  wsParams.set("location[directory]", input.directory)
+  if (input.workspace) wsParams.set("workspace", input.workspace)
+  if (input.ticket) wsParams.set("ticket", input.ticket)
+
+  const wsBase = base.replace(/^http/i, "ws")
+  return {
+    tokenUrl: `${base}/api/experimental/client-mcp/token?${tokenParams.toString()}`,
+    wsUrl: `${wsBase}/api/experimental/client-mcp?${wsParams.toString()}`,
+  }
+}
+
 /** Connect the in-app browser as the `onethy-playwright` client-mcp server on the active backend. */
 export function startPlaywrightMcpBridge(input: BridgeInput) {
   const name = input.name ?? "onethy-playwright"
@@ -399,37 +424,44 @@ export function startPlaywrightMcpBridge(input: BridgeInput) {
   const connect = async () => {
     if (input.signal.aborted) return
 
-    const params = new URLSearchParams({
+    const { tokenUrl } = buildBridgeUrls({
+      serverUrl: input.server.url,
       name,
       directory: input.location.directory,
-      ...(input.location.workspace ? { workspace: input.location.workspace } : {}),
+      workspace: input.location.workspace,
     })
 
-    const tokenRes = await fetch(`${input.server.url}/api/experimental/client-mcp/token?${params.toString()}`, {
+    const tokenRes = await fetch(tokenUrl, {
       method: "POST",
-      headers: { ...input.server.headers, "x-opencode-ticket": "1" },
+      headers: {
+        ...input.server.headers,
+        "x-opencode-ticket": "1",
+        "x-opencode-directory": encodeURIComponent(input.location.directory),
+      },
       signal: input.signal,
     }).catch(() => undefined)
 
     if (input.signal.aborted) return
 
-    let ticket: string | undefined
-    if (tokenRes?.ok) {
-      const json = await tokenRes.json().catch(() => undefined)
-      const parsed = Schema.decodeUnknownOption(TokenPayload)(json)
-      if (parsed._tag === "Some") {
-        ticket = parsed.value.data?.token ?? parsed.value.data?.ticket ?? parsed.value.token ?? parsed.value.ticket
-      }
+    if (!tokenRes?.ok) {
+      scheduleReconnect()
+      return
     }
 
-    const wsParams = new URLSearchParams({
+    const json = await tokenRes.json().catch(() => undefined)
+    const parsed = Schema.decodeUnknownOption(TokenPayload)(json)
+    const ticket =
+      parsed._tag === "Some"
+        ? (parsed.value.data?.token ?? parsed.value.data?.ticket ?? parsed.value.token ?? parsed.value.ticket)
+        : undefined
+
+    const { wsUrl } = buildBridgeUrls({
+      serverUrl: input.server.url,
       name,
       directory: input.location.directory,
-      ...(input.location.workspace ? { workspace: input.location.workspace } : {}),
-      ...(ticket ? { ticket } : {}),
+      workspace: input.location.workspace,
+      ticket,
     })
-    const wsBase = input.server.url.replace(/^http/i, "ws").replace(/\/+$/, "")
-    const wsUrl = `${wsBase}/api/experimental/client-mcp?${wsParams.toString()}`
 
     const ws = new WebSocket(wsUrl)
     socket = ws

@@ -1,9 +1,10 @@
 // One-time cleanup of obsolete auto-generated MCP discovery files.
 // Only removes disabled, unedited generated records from the retired namespace.
 // User-configured or enabled MCPs are never deleted.
-import { readdir, readFile, lstat, unlink, rmdir } from "node:fs/promises"
+import { readdir, readFile, lstat, unlink, rmdir, writeFile, rename } from "node:fs/promises"
 import { join } from "node:path"
 import { createHash } from "node:crypto"
+import { legacyPlaywrightTemplate, NATIVE_BROWSER_MCP_NAME } from "./onethy-customizations-local-mcp.mjs"
 
 const retiredFingerprint = "2cd3f5ce12d5ffba8f062d37732273b69379a78c59bc58f978a14a8954348090"
 const digest = (value) => createHash("sha256").update(value).digest("hex")
@@ -135,5 +136,41 @@ export async function migrateOldOnethyLocalMCPBundle(configRoot) {
   try { existing = JSON.parse(await readFile(file, "utf8")) } catch { return false }
   if (JSON.stringify(existing) !== JSON.stringify(previous)) return false
   await unlink(file)
+  return true
+}
+
+/**
+ * Drop the retired external `onethy-playwright` (npx @playwright/mcp) template from the local bundle so the
+ * name belongs only to the Desktop browser's native, always-active MCP. Only the exact unmodified, disabled
+ * template is removed; a user-edited or enabled entry is kept as is.
+ */
+export async function migrateLegacyPlaywrightTemplate(configRoot) {
+  const file = join(configRoot, "mcp", "onethy", "local-tools.json")
+  for (const target of [join(configRoot, "mcp"), join(configRoot, "mcp", "onethy")]) {
+    try {
+      const info = await lstat(target)
+      if (!info.isDirectory() || info.isSymbolicLink()) return false
+    } catch (error) {
+      if (error.code === "ENOENT") return false
+      throw error
+    }
+  }
+  try {
+    const info = await lstat(file)
+    if (!info.isFile() || info.isSymbolicLink()) return false
+  } catch (error) {
+    if (error.code === "ENOENT") return false
+    throw error
+  }
+  let doc
+  try { doc = JSON.parse(await readFile(file, "utf8")) } catch { return false }
+  const servers = doc?.mcpServers
+  if (!servers || typeof servers !== "object" || Array.isArray(servers)) return false
+  const entry = servers[NATIVE_BROWSER_MCP_NAME]
+  if (!entry || JSON.stringify(entry) !== JSON.stringify(legacyPlaywrightTemplate())) return false
+  delete servers[NATIVE_BROWSER_MCP_NAME]
+  const temp = `${file}.${process.pid}.${Date.now()}.tmp`
+  await writeFile(temp, JSON.stringify(doc, null, 2) + "\n", { encoding: "utf8", flag: "wx", mode: 0o600 })
+  await rename(temp, file)
   return true
 }

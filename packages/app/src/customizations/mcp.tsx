@@ -12,6 +12,10 @@ import { PlusSmallIcon } from "@/agents-window/icons"
 import { useAgentsWindow } from "@/agents-window/state"
 import { ManagementPageShell } from "./page-shell"
 
+const NATIVE_BROWSER_MCP = "onethy-playwright"
+
+const NATIVE_BROWSER_TOOL_COUNT = 22
+
 export function CustomizationsMcpView() {
   const workbench = useWorkbench()
   const agentsWindow = useAgentsWindow()
@@ -50,13 +54,38 @@ export function CustomizationsMcpView() {
     return workbench.activeLocation() ?? ctx.data.location.default()
   })
 
+  const isDesktop = () => platform.platform === "desktop"
+
   const servers = createMemo<readonly McpServer[]>(() => {
     const ctx = workbench.activeServerCtx()
     const loc = location()
 
     if (!ctx || !loc) return []
 
-    return ctx.data.location.mcp.server.list(loc) ?? []
+    const list = ctx.data.location.mcp.server.list(loc) ?? []
+
+    if (!isDesktop()) return list
+
+    return list.filter((item) => !(item.name === NATIVE_BROWSER_MCP && item.status.status === "disabled"))
+  })
+
+  const showNativeBrowserMcp = createMemo(() => {
+    if (!isDesktop()) return false
+    const q = state.query.trim().toLowerCase()
+
+    if (!q) return true
+
+    return [
+      NATIVE_BROWSER_MCP,
+      "playwright",
+      "browser",
+      "navegador",
+      "nativo",
+      "native",
+      "sempre ativo",
+      "always active",
+      "connected",
+    ].some((token) => token.includes(q))
   })
 
   const refresh = async () => {
@@ -254,7 +283,7 @@ export function CustomizationsMcpView() {
         "Conecte, desconecte, diagnostique e adicione servidores MCP e inspecione os recursos expostos.",
       )}
       icon={<McpPlugIcon size={18} />}
-      badge={`${servers().filter((s) => s.status.status === "connected").length}/${servers().length}`}
+      badge={`${servers().filter((s) => s.status.status === "connected").length + (isDesktop() ? 1 : 0)}/${servers().length + (isDesktop() ? 1 : 0)}`}
       actions={
         <>
           <Button variant="ghost-muted" size="normal" onClick={() => agentsWindow.openAuxTab("logs")}>
@@ -356,7 +385,7 @@ export function CustomizationsMcpView() {
         </form>
       </Show>
 
-      <Show when={state.loading && servers().length === 0}>
+      <Show when={state.loading && servers().length === 0 && !showNativeBrowserMcp()}>
         <div class="flex items-center gap-2 py-8 text-[12.5px] text-v2-text-text-muted">
           <Loader class="size-4" />
           <span>{tr("Syncing MCP servers...", "Sincronizando servidores MCP...")}</span>
@@ -364,7 +393,7 @@ export function CustomizationsMcpView() {
       </Show>
 
       <Show
-        when={filteredServers().length > 0}
+        when={filteredServers().length > 0 || showNativeBrowserMcp()}
         fallback={
           <Show when={!state.loading}>
             <div data-slot="agents-mgmt-card" class="flex flex-col items-center gap-2 py-10 text-center">
@@ -383,6 +412,35 @@ export function CustomizationsMcpView() {
         }
       >
         <div class="flex flex-col gap-2.5">
+          <Show when={showNativeBrowserMcp()}>
+            <div data-slot="agents-mgmt-card" class="flex flex-col gap-2 p-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <span data-slot="agents-dot" data-tone="success" />
+                  <span class="truncate text-[13.5px] font-semibold text-v2-text-text-base">{NATIVE_BROWSER_MCP}</span>
+                  <span data-slot="agents-badge" data-tone="success">
+                    {tr("Native", "Nativo")}
+                  </span>
+                  <span data-slot="agents-badge" data-tone="success">
+                    {tr("Always active", "Sempre ativo")}
+                  </span>
+                  <span data-slot="agents-badge">
+                    {NATIVE_BROWSER_TOOL_COUNT} {tr("tools", "ferramentas")}
+                  </span>
+                </div>
+                <span class="text-[11.5px] font-medium text-v2-text-text-muted">
+                  {tr("Built into OnethyCode Browser", "Integrado ao Navegador OnethyCode")}
+                </span>
+              </div>
+              <p class="text-[12px] text-v2-text-text-muted">
+                {tr(
+                  "Controls the visible OnethyCode Desktop browser tabs directly over the built-in MCP bridge — no external Chromium or npx process.",
+                  "Controla diretamente as abas visíveis do navegador do OnethyCode Desktop pela ponte MCP nativa — sem npx ou Chromium externo.",
+                )}
+              </p>
+            </div>
+          </Show>
+
           <For each={filteredServers()}>
             {(server) => {
               const serverResources = createMemo(() =>

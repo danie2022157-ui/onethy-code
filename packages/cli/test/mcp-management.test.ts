@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { parse } from "jsonc-parser"
 import { manageMcp, managedMcpList } from "../src/services/mcp-manager"
 import { readNativeBundle, restoreNativeMCP } from "../src/services/onethy-mcp-manager.mjs"
+import { migrateLegacyPlaywrightTemplate } from "../src/services/onethy-customizations-cleanup.mjs"
 
 test("MCP enable/disable writes only scoped overrides with no network requests", async () => {
   const root = await mkdtemp(join(tmpdir(), "onethy-mcp-config-"))
@@ -38,7 +39,7 @@ test("MCP removal respects global scope and restores only a selected built-in", 
     await manageMcp({ action: "remove", name: "onethy-git", cwd, globalRoot, global: true })
     const bundleAfterRemove = (await readNativeBundle(globalRoot)) as { mcpServers: Record<string, unknown> } | undefined;
     expect(bundleAfterRemove?.mcpServers["onethy-git"]).toBeUndefined()
-    expect(Object.keys(bundleAfterRemove?.mcpServers ?? {})).toHaveLength(7)
+    expect(Object.keys(bundleAfterRemove?.mcpServers ?? {})).toHaveLength(6)
     await manageMcp({ action: "restore", name: "onethy-git", cwd, globalRoot, global: true })
     const bundleAfterRestore = (await readNativeBundle(globalRoot)) as { mcpServers: Record<string, { disabled?: boolean }> } | undefined;
     expect(bundleAfterRestore?.mcpServers["onethy-git"]?.disabled).toBe(true)
@@ -72,5 +73,54 @@ test("removing manual MCP preserves other servers and JSONC comments", async () 
     expect(parsed.mcp.overrides["my-two"]).toBe(false)
     await expect(manageMcp({ action: "remove", name: "my-one", cwd, globalRoot }))
       .rejects.toThrow("not found")
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test("migrateLegacyPlaywrightTemplate removes untouched disabled npx template while keeping edited entries", async () => {
+  const root = await mkdtemp(join(tmpdir(), "onethy-mcp-migrate-"))
+  try {
+    const dir = join(root, "mcp", "onethy")
+    const file = join(dir, "local-tools.json")
+    await mkdir(dir, { recursive: true })
+
+    await writeFile(
+      file,
+      JSON.stringify({
+        mcpServers: {
+          "onethy-playwright": {
+            type: "stdio",
+            command: "npx",
+            args: ["-y", "@playwright/mcp@latest"],
+            disabled: true,
+            timeout: { startup: 120000, catalog: 60000 },
+          },
+          "onethy-git": { type: "stdio", command: "uvx", args: ["mcp-server-git", "--repository", "."], disabled: true },
+        },
+      }),
+    )
+
+    expect(await migrateLegacyPlaywrightTemplate(root)).toBe(true)
+    const migrated = (await readNativeBundle(root)) as { mcpServers: Record<string, unknown> } | undefined
+    expect(migrated?.mcpServers["onethy-playwright"]).toBeUndefined()
+    expect(migrated?.mcpServers["onethy-git"]).toBeDefined()
+
+    // User-enabled entry must not be touched by migration.
+    await writeFile(
+      file,
+      JSON.stringify({
+        mcpServers: {
+          "onethy-playwright": {
+            type: "stdio",
+            command: "npx",
+            args: ["-y", "@playwright/mcp@latest"],
+            disabled: false,
+            timeout: { startup: 120000, catalog: 60000 },
+          },
+        },
+      }),
+    )
+    expect(await migrateLegacyPlaywrightTemplate(root)).toBe(false)
+    const preserved = (await readNativeBundle(root)) as { mcpServers: Record<string, unknown> } | undefined
+    expect(preserved?.mcpServers["onethy-playwright"]).toBeDefined()
   } finally { await rm(root, { recursive: true, force: true }) }
 })

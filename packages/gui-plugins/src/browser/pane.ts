@@ -45,6 +45,15 @@ type Entry = {
   fileRoots: string[]
 }
 
+type NativeBridge = {
+  readonly abort: AbortController
+  readonly server: { readonly url: string; headers: Readonly<Record<string, string>> }
+  entries: Entry[]
+  readonly waiters: Set<() => void>
+}
+
+const NATIVE_BRIDGE_WAKE_TIMEOUT = 20_000
+
 export type Pane = ReturnType<typeof createBrowserPane>
 
 export function createBrowserPane(input: {
@@ -57,6 +66,7 @@ export function createBrowserPane(input: {
   readonly emit: (window: number, value: { readonly binding: string; readonly event: PaneEvent }) => void
 }) {
   const entries = new Map<string, Entry>()
+  const bridges = new Map<string, NativeBridge>()
   const guardedPartitions = new Set<string>()
   const downloads = new Set<string>()
   const restore = createBrowserRestoreStore(input.storage)
@@ -290,12 +300,7 @@ export function createBrowserPane(input: {
 
                   if (message.type === "attached") {
                     attached = true
-                    startPlaywrightMcpBridge({
-                      server: { url: server.url, headers: server.headers },
-                      location: options.location,
-                      execute: (action, files = []) => execute(entry, { action, files }, entry.abort.signal, true),
-                      signal: entry.abort.signal,
-                    })
+                    attachNativeBridge(entry, server, options.location)
 
                     return entry.registered.resolve()
                   }
@@ -585,10 +590,75 @@ export function createBrowserPane(input: {
      */
     async dispose() {
       disposed = true
+      bridges.forEach((bridge) => bridge.abort.abort())
+      bridges.clear()
       entries.forEach((entry) => close(entry, "browser.pane.suspended"))
       await Promise.all(releasing)
       await runtime.dispose()
     },
+  }
+
+  // The native `onethy-playwright` MCP stays attached per workspace location for the pane plugin's whole lifetime.
+  // Session attachments come and go (idle eviction, route changes); tool calls go to the newest live one, and a call
+  // that arrives while every attachment is suspended waits for the next one (a Session execution wakes it).
+  function attachNativeBridge(
+    entry: Entry,
+    server: { readonly url: string; readonly headers: Readonly<Record<string, string>> },
+    location: { readonly directory: string; readonly workspace?: string },
+  ) {
+    const key = `${server.url}\n${location.directory}\n${location.workspace ?? ""}`
+    const existing = bridges.get(key)
+    const bridge: NativeBridge = existing ?? {
+      abort: new AbortController(),
+      server: { url: server.url, headers: server.headers },
+      entries: [],
+      waiters: new Set<() => void>(),
+    }
+    bridge.server.headers = server.headers
+    bridge.entries = [...bridge.entries.filter((item) => item !== entry && isLive(item)), entry]
+    bridge.waiters.forEach((wake) => wake())
+    bridge.waiters.clear()
+
+    if (existing) return
+    bridges.set(key, bridge)
+    startPlaywrightMcpBridge({
+      server: bridge.server,
+      location,
+      execute: async (action, files = []) => {
+        const live = await liveEntry(bridge)
+        return execute(live, { action, files }, live.abort.signal, true)
+      },
+      signal: bridge.abort.signal,
+    })
+  }
+
+  function isLive(entry: Entry) {
+    return entries.get(entry.binding) === entry && !entry.abort.signal.aborted
+  }
+
+  async function liveEntry(bridge: NativeBridge) {
+    const current = bridge.entries.findLast(isLive)
+    if (current) return current
+
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        bridge.waiters.delete(done)
+        reject(
+          new Error(
+            "O navegador do OnethyCode está suspenso. Abra a sessão no OnethyCode Desktop e tente novamente.",
+          ),
+        )
+      }, NATIVE_BRIDGE_WAKE_TIMEOUT)
+      const done = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+      bridge.waiters.add(done)
+    })
+
+    const next = bridge.entries.findLast(isLive)
+    if (!next) throw new Error("browser.pane.unavailable")
+    return next
   }
 
   function owned(window: number, binding: string) {

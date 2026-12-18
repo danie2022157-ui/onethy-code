@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Schema } from "effect"
 import { Browser } from "@opencode/plugin-browser/rpc"
-import { handleMcpMessage, type BridgeExecute } from "./playwright-mcp-bridge"
+import { buildBridgeUrls, handleMcpMessage, type BridgeExecute } from "./playwright-mcp-bridge"
 
 const tabID = Browser.TabID.make(`tab_${crypto.randomUUID()}`)
 
@@ -114,4 +114,31 @@ test("Playwright MCP bridge answers initialize, tools/list, navigation, screensh
     reason: "login",
     message: "Complete SSO login",
   })
+})
+
+test("buildBridgeUrls uses deepObject location[directory] and preserves ws protocol and ticket", () => {
+  const httpUrls = buildBridgeUrls({
+    serverUrl: "http://127.0.0.1:4096/",
+    name: "onethy-playwright",
+    directory: "C:\\Users\\Alice\\repo",
+    ticket: "tk_123",
+  })
+  const parsedToken = new URL(httpUrls.tokenUrl)
+  expect(parsedToken.pathname).toBe("/api/experimental/client-mcp/token")
+  expect(parsedToken.searchParams.get("name")).toBe("onethy-playwright")
+  expect(parsedToken.searchParams.get("location[directory]")).toBe("C:\\Users\\Alice\\repo")
+
+  const parsedWs = new URL(httpUrls.wsUrl)
+  expect(parsedWs.protocol).toBe("ws:")
+  expect(parsedWs.pathname).toBe("/api/experimental/client-mcp")
+  expect(parsedWs.searchParams.get("name")).toBe("onethy-playwright")
+  expect(parsedWs.searchParams.get("location[directory]")).toBe("C:\\Users\\Alice\\repo")
+  expect(parsedWs.searchParams.get("ticket")).toBe("tk_123")
+
+  const httpsUrls = buildBridgeUrls({
+    serverUrl: "https://example.com",
+    name: "onethy-playwright",
+    directory: "/work/app",
+  })
+  expect(new URL(httpsUrls.wsUrl).protocol).toBe("wss:")
 })

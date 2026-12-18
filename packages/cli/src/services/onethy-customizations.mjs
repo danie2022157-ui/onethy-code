@@ -5,7 +5,7 @@ import { tmpdir, homedir } from "node:os"
 import { join, relative, resolve, dirname, basename, extname, sep } from "node:path"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { cleanupObsoleteGeneratedMCPs, cleanupGeneratedOnethyMCPs, migrateOldOnethyLocalMCPBundle } from "./onethy-customizations-cleanup.mjs"
+import { cleanupObsoleteGeneratedMCPs, cleanupGeneratedOnethyMCPs, migrateLegacyPlaywrightTemplate, migrateOldOnethyLocalMCPBundle } from "./onethy-customizations-cleanup.mjs"
 import { curatedLocalMCPs } from "./onethy-customizations-local-mcp.mjs"
 import { curatedNativePlugins } from "./onethy-customizations-local-plugins.mjs"
 import { convertOnethyCodeAgent } from "./onethy-customizations-agent.mjs"
@@ -35,6 +35,7 @@ if (install && !verify && kinds.includes("mcps")) {
   report.obsoleteGeneratedMcpRemoved =
     (await cleanupObsoleteGeneratedMCPs(destination)) + (await cleanupGeneratedOnethyMCPs(destination))
   report.migratedLocalMcpBundle = await migrateOldOnethyLocalMCPBundle(destination)
+  report.migratedLegacyPlaywrightTemplate = await migrateLegacyPlaywrightTemplate(destination)
 }
 
 function git(...argv) {
